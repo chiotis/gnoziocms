@@ -8,7 +8,8 @@ namespace GnozioCMS;
  * The second line of defence in the response headers (docs/security.md, *Response Headers*; audit S7):
  *
  * - HSTS, a setting (Settings > General, off by default), sent only over HTTPS: once a browser has seen it, it asks for the site
- *   only over HTTPS for a year. Turning it on is a promise the site keeps HTTPS, so it is the owner's choice.
+ *   only over HTTPS for a year. Turning it on is a promise the site keeps HTTPS, so it is the owner's choice. The same setting
+ *   sends plain-HTTP visits to HTTPS (RequestOrigin::httpsRedirect, App::redirectToHttps).
  * - A Content-Security-Policy for the admin and for the shop's pages (cart, checkout, account, payment pages), as
  *   Report-Only for now: a browser reports in its console what the policy would block, and blocks nothing. The policy lists what
  *   those pages use as they are (the site itself, inline scripts and styles, Google sign-in, the payment providers, the Meta Pixel

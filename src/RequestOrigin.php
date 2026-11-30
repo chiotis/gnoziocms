@@ -137,6 +137,52 @@ final class RequestOrigin
         return strtolower(trim($proto[0])) === 'https';
     }
 
+    /**
+     * Whether anything in front of the site says the visit came over HTTPS, believed or not: `X-Forwarded-Proto: https`,
+     * Cloudflare's `CF-Visitor: {"scheme":"https"}`, `X-Forwarded-Ssl: on` or `Front-End-Https: on`. Never used to treat a
+     * request as secure (isHttps() does that); only to hold back the redirect to HTTPS, so a proxy that is not in the trusted
+     * list (Cloudflare's "Flexible" mode, which reaches the site over plain HTTP) never gets sent round in a loop.
+     */
+    public function saysHttps(): bool
+    {
+        $proto = explode(',', (string)($this->server['HTTP_X_FORWARDED_PROTO'] ?? ''));
+        if (strtolower(trim($proto[0])) === 'https') {
+            return true;
+        }
+        if (preg_match('/"scheme"\s*:\s*"https"/i', (string)($this->server['HTTP_CF_VISITOR'] ?? '')) === 1) {
+            return true;
+        }
+        foreach (['HTTP_X_FORWARDED_SSL', 'HTTP_FRONT_END_HTTPS'] as $header) {
+            if (strtolower(trim((string)($this->server[$header] ?? ''))) === 'on') {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Where a plain-HTTP request is sent when the site always uses HTTPS (Settings > General > Always use HTTPS): the same host,
+     * without its port, and the same path and query, over HTTPS. Null when the request is already on HTTPS, when anything in
+     * front of the site says it is (saysHttps), when the host is not a host name, and for Let's Encrypt's
+     * /.well-known/acme-challenge/, which must stay reachable over HTTP to renew the certificate.
+     */
+    public function httpsRedirect(string $requestUri): ?string
+    {
+        if ($this->isHttps() || $this->saysHttps()) {
+            return null;
+        }
+        $host = $this->host();
+        if ($host === 'localhost' && strtolower(trim((string)($this->server['HTTP_HOST'] ?? ''))) !== 'localhost') {
+            return null;
+        }
+        $host = (string)preg_replace('/:\d{1,5}$/', '', $host);
+        $uri = '/' . ltrim($requestUri, '/');
+        if (str_starts_with($uri, '/.well-known/acme-challenge/') || preg_match('/[\x00-\x20\x7f]/', $uri) === 1) {
+            return null;
+        }
+        return 'https://' . $host . $uri;
+    }
+
     /** The host asked for (`X-Forwarded-Host` behind a trusted proxy, otherwise `Host`), or "localhost" when it is not a host name. */
     public function host(): string
     {

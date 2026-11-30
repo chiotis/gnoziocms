@@ -163,6 +163,38 @@ mcp_post('203.0.113.66, 198.51.100.7, 10.1.2.3')
 check('behind a trusted proxy, the visitor is the first address from the right that is not a proxy', mcp_hits('198.51.100.7') == 1 and mcp_hits('203.0.113.66') == 0, (mcp_hits('198.51.100.7'), mcp_hits('203.0.113.66')))
 st, _, html = pub.request('/', headers={'X-Forwarded-Host': 'proxied.example', 'X-Forwarded-Proto': 'https'})
 check('and its X-Forwarded-Host and -Proto count', 'https://proxied.example' in html, re.findall(r'<link rel="canonical"[^>]*>', html)[:1])
+
+# ---- Always use HTTPS: plain HTTP is sent to the same address over HTTPS (search engines ignore HSTS), and never in a loop
+SECURE = {'X-Forwarded-Proto': 'https'}  # this machine is a trusted proxy here, so this request counts as HTTPS
+def settings_saying_https(overrides, drop=(), trusted=True):
+    """Saves Settings > General from a visit a proxy says is on HTTPS: once the setting is on, a plain-HTTP visit is redirected."""
+    _, _, html = root.request('/admin/settings', headers=SECURE)
+    form = next(f for f in root.forms(html=html) if is_settings(f))
+    fields = [tuple(x) for x in form['fields'] if x[0] not in overrides and x[0] not in drop] + list(overrides.items())
+    origin = BASE.replace('http://', 'https://') if trusted else BASE
+    return root.request(form['attrs'].get('action') or '/admin/settings', data=fields, headers=dict(SECURE, Origin=origin))
+root.submit('/admin/settings', is_settings, {'hsts': '1'})
+st, hdr, _ = pub.request('/blog?page=2&q=caf%C3%A9')
+host = BASE.split('://', 1)[1].split(':')[0]
+check('with Always use HTTPS on, plain HTTP gets a 301 to the same path and query over HTTPS', st == 301 and hdr.get('Location') == 'https://' + host + '/blog?page=2&q=caf%C3%A9', (st, hdr.get('Location')))
+check('the redirect is not kept by a cache', 'no-store' in (hdr.get('Cache-Control') or ''), hdr.get('Cache-Control'))
+st, hdr, _ = pub.request('/', data=[('a', 'b')])
+check('a form sent over HTTP gets a 308, so it keeps its method', st == 308, st)
+st, hdr, _ = pub.request('/', headers={'X-Forwarded-Proto': 'http'})
+check('a trusted proxy that says HTTP is redirected too', st == 301, st)
+st, hdr, _ = pub.request('/admin/login')
+check('the admin is redirected as well', st == 301 and (hdr.get('Location') or '').startswith('https://'), (st, hdr.get('Location')))
+st, hdr, html = pub.request('/', headers=SECURE)
+check('over HTTPS the page itself, with HSTS', st == 200 and 'max-age' in (hdr.get('Strict-Transport-Security') or ''), (st, hdr.get('Strict-Transport-Security')))
+st, hdr, _ = pub.request('/.well-known/acme-challenge/token123')
+check('certificate renewals stay on plain HTTP', st != 301, st)
+st, _, _ = settings_saying_https({'trusted_proxies': ''})
+st, hdr, _ = pub.request('/', headers={'CF-Visitor': '{"scheme":"https"}', 'X-Forwarded-Proto': 'https'})
+check('an untrusted proxy that says HTTPS (Cloudflare Flexible) gets the page, not a redirect loop', st == 200 and 'Location' not in hdr, (st, hdr.get('Location')))
+# Back to how the tests after this one expect the site: the setting off, the proxies as above.
+settings_saying_https({'trusted_proxies': '127.0.0.1\n10.0.0.0/8'}, drop=('hsts',), trusted=False)
+st, _, _ = pub.request('/')
+check('with the setting off again, plain HTTP gets the page', st == 200, st)
 listener.close()
 print('\nALL PASSED' if not fails else '\n%d FAILED' % len(fails))
 sys.exit(1 if fails else 0)
