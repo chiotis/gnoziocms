@@ -207,6 +207,12 @@ set, and says why. Pages themselves are still built with the request's host when
 - **HSTS** (`Strict-Transport-Security: max-age=31536000`) when **Settings > General > Always use HTTPS** is on, and only over
   HTTPS. Off by default: once a browser has seen it, it refuses plain HTTP for a year, so turn it on only when the site and every
   address it answers on work over HTTPS. No `includeSubDomains` or `preload`.
+- The same setting **redirects plain HTTP to HTTPS** (`RequestOrigin::httpsRedirect`): same host without its port, same path and
+  query; 301 for GET and HEAD, 308 for other methods; `Cache-Control: no-store`, so no cache in front mixes the two up. Search
+  engines ignore HSTS, so without the redirect they keep the `http://` address as a separate page. No redirect when the request
+  is on HTTPS, or when anything in front says it was (`X-Forwarded-Proto: https`, Cloudflare's `CF-Visitor`, `X-Forwarded-Ssl`,
+  `Front-End-Https`), trusted proxy or not: that only holds the redirect back, so Cloudflare's Flexible mode cannot loop.
+  `/.well-known/acme-challenge/` stays on HTTP for certificate renewals.
 - **Content-Security-Policy, report-only**, on the admin and on the shop's pages (cart, checkout, account, the payment pages):
   scripts and styles from the site (inline ones too), pictures from anywhere over HTTPS, no plugins (`object-src 'none'`), no
   other base address; the admin is never framed (`frame-ancestors 'none'`) and posts only to the site and Google sign-in, and

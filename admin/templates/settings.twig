@@ -145,7 +145,7 @@
             <label class="flex">
               <input type="checkbox" name="hsts" value="1" {% if settings_form.hsts %}checked{% endif %}>
               <span><span class="font-medium">Always use HTTPS (HSTS)</span>
-                <span class="block text-xs text-slate-500">Browsers that have visited the site ask for it only over HTTPS for a year. Turn it on only when the whole site, and every address it answers on, works over HTTPS.</span></span>
+                <span class="block text-xs text-slate-500">Visits over plain HTTP are sent to the same address over HTTPS (a permanent redirect, so search engines index the HTTPS address), and browsers that have visited the site ask for it only over HTTPS for a year. Turn it on only when the whole site, and every address it answers on, works over HTTPS.</span></span>
             </label>
           </div>
         </div>

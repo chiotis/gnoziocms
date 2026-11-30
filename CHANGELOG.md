@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.350 — 2026-11-30 — Always use HTTPS now redirects plain HTTP to HTTPS
+- **Settings > General > Always use HTTPS** used to send only the HSTS header, which search engines ignore: Google fetched the `http://` address, got the page with a canonical link to HTTPS, and listed it as "Alternate page with proper canonical tag". With the setting on, a visit over plain HTTP now gets a permanent redirect to the same host (without its port), path and query over HTTPS: 301 for GET and HEAD, 308 for forms, `Cache-Control: no-store` so no cache in front mixes HTTP and HTTPS up.
+- No redirect loops behind a proxy: there is no redirect when the request is on HTTPS (directly, or a trusted proxy says so), or when anything in front says the visitor came over HTTPS (`X-Forwarded-Proto`, Cloudflare's `CF-Visitor`, `X-Forwarded-Ssl`, `Front-End-Https`), even a proxy that is not in Trusted proxies, such as Cloudflare in Flexible mode. Those headers only hold the redirect back; they never make a request count as secure.
+- `/.well-known/acme-challenge/` stays on plain HTTP, so certificates can renew.
+- Tests: `request-origin` (unit), `request_trust` (HTTP).
+
 ## 0.1.349 — 2026-11-27 — Settings › Cache: how long pages are kept, refreshing only what changed, and building the cache
 - **Keep each page for** sets how long the built-in cache uses a page before making it again: 5 minutes to 1 week, 10 minutes until it is set. Changes saved in the admin still show at once, so a long time is safe; a short one only matters for files changed on the server outside the admin.
 - **Refresh only what changed** (on): saving a post or a page drops only its own page and the pages made from it: lists of its type (home page blocks, the archive, term pages, related entries, feeds, the sitemap), pages that show it through a relation, and its translations' language links. Every other page stays ready. Each kept page remembers what it was made from (`CacheTags`); a save stamps what it wrote, and a page made before that stamp is neither sent nor kept. Deleting an entry or changing its address, saving a form, and any other change saved in the admin still clear every page. MCP saves and AI publishing's status and main picture work the same way.

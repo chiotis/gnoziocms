@@ -212,6 +212,12 @@ final class App
 
     public function handle(): void
     {
+        // Always use HTTPS (Settings > General): a visit over plain HTTP is sent to the same address over HTTPS, so search engines
+        // (which ignore HSTS) index the HTTPS address and a browser that has not seen HSTS yet moves over at once.
+        if (!empty($this->settings['hsts']) && $this->redirectToHttps()) {
+            return;
+        }
+
         $path = parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH) ?? '/';
         $path = trim($path, '/');
 
@@ -925,6 +931,28 @@ final class App
             'httponly' => true,
             'samesite' => 'Lax',
         ]);
+    }
+
+    /**
+     * Sends a plain-HTTP request to HTTPS (RequestOrigin::httpsRedirect): 301 for GET and HEAD, 308 for the rest so a form keeps
+     * its method and body. Not kept by any cache: a cache that does not tell HTTP from HTTPS would otherwise send HTTPS visitors
+     * round in a loop. Whether it sent one.
+     */
+    private function redirectToHttps(): bool
+    {
+        if (PHP_SAPI === 'cli' || headers_sent()) {
+            return false;
+        }
+        $target = $this->requestOrigin()->httpsRedirect((string)($_SERVER['REQUEST_URI'] ?? '/'));
+        if ($target === null) {
+            return false;
+        }
+        FrontCache::doNotKeep();
+        $method = strtoupper((string)($_SERVER['REQUEST_METHOD'] ?? 'GET'));
+        http_response_code(in_array($method, ['GET', 'HEAD'], true) ? 301 : 308);
+        header('Location: ' . $target);
+        header('Cache-Control: no-store');
+        return true;
     }
 
     private function isHttpsRequest(): bool

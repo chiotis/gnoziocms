@@ -73,5 +73,27 @@ check('what is on already may be saved on', $r['ok'], true);
 check('the screen knows the address is missing', [$admin('')->screen([])['no_site_address'], $admin('https://shop.example')->screen([])['no_site_address']], [true, false]);
 exec('rm -rf ' . escapeshellarg($dir));
 
+// ---- the redirect to HTTPS (Always use HTTPS)
+$plain = ['REMOTE_ADDR' => '203.0.113.5', 'HTTP_HOST' => 'site.example'];
+$r = static fn(array $server, string $uri, array $trusted = []): ?string => (new RequestOrigin($server, $trusted))->httpsRedirect($uri);
+check('plain HTTP goes to the same path and query over HTTPS', $r($plain, '/blog/post?page=2&x=%C3%A9'), 'https://site.example/blog/post?page=2&x=%C3%A9');
+check('the home page', $r($plain, '/'), 'https://site.example/');
+check('the port of the HTTP address is dropped', $r(['HTTP_HOST' => 'site.example:8080'] + $plain, '/a'), 'https://site.example/a');
+check('nothing when the connection is HTTPS', [$r(['HTTPS' => 'on'] + $plain, '/'), $r(['SERVER_PORT' => '443'] + $plain, '/')], [null, null]);
+check('nothing behind a trusted proxy that says HTTPS', $r(['REMOTE_ADDR' => '127.0.0.1', 'HTTP_X_FORWARDED_PROTO' => 'https'] + $plain, '/', ['127.0.0.1']), null);
+check('a trusted proxy that says HTTP is redirected, to its X-Forwarded-Host', $r(['REMOTE_ADDR' => '127.0.0.1', 'HTTP_X_FORWARDED_PROTO' => 'http', 'HTTP_X_FORWARDED_HOST' => 'www.site.example'] + $plain, '/p', ['127.0.0.1']), 'https://www.site.example/p');
+check('no loop behind an untrusted proxy that says HTTPS (Cloudflare Flexible)', [
+    $r(['HTTP_X_FORWARDED_PROTO' => 'https'] + $plain, '/'),
+    $r(['HTTP_CF_VISITOR' => '{"scheme":"https"}'] + $plain, '/'),
+    $r(['HTTP_X_FORWARDED_SSL' => 'on'] + $plain, '/'),
+    $r(['HTTP_FRONT_END_HTTPS' => 'on'] + $plain, '/'),
+], [null, null, null, null]);
+check('Cloudflare saying HTTP is redirected', $r(['HTTP_CF_VISITOR' => '{"scheme":"http"}', 'HTTP_X_FORWARDED_PROTO' => 'http'] + $plain, '/x'), 'https://site.example/x');
+check('saying HTTPS never makes a request secure', (new RequestOrigin(['HTTP_X_FORWARDED_PROTO' => 'https'] + $plain, []))->isHttps(), false);
+check('certificate renewals stay on HTTP', $r($plain, '/.well-known/acme-challenge/abc123'), null);
+check('no host name, no redirect', [$r(['HTTP_HOST' => 'bad host/'] + $plain, '/'), $r(['HTTP_HOST' => ''] + $plain, '/')], [null, null]);
+check('a path that starts with two slashes stays on the site', $r($plain, '//evil.example/x'), 'https://site.example/evil.example/x');
+check('no control characters in the Location', $r($plain, "/a\r\nSet-Cookie: x"), null);
+
 echo $fail === 0 ? "\nALL PASSED\n" : "\n$fail FAILED\n";
 exit($fail === 0 ? 0 : 1);
