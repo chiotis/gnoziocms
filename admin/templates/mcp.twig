@@ -41,10 +41,20 @@
         <div class="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5"><dt class="text-slate-600">Discovery</dt>
           <dd class="text-right text-xs">
             <span data-mcp-check="{{ metadata.protected_resource }}" class="text-slate-500">{{ metadata.protected_resource }}</span><br>
-            <span data-mcp-check="{{ metadata.authorization_server }}" class="text-slate-500">{{ metadata.authorization_server }}</span>
+            <span data-mcp-check="{{ metadata.authorization_server }}" class="text-slate-500">{{ metadata.authorization_server }}</span><br>
+            <span data-mcp-check="{{ metadata.protected_resource }}/mcp" class="text-slate-500">{{ metadata.protected_resource }}/mcp</span>
           </dd>
         </div>
       </dl>
+      <div hidden class="border-t border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-900" data-mcp-nginx>
+        <p class="font-semibold">ChatGPT cannot connect until the web server is changed</p>
+        <p class="mt-1">The web server answers the addresses marked ✗ above itself, without the site, or not as JSON. Claude and Codex connect anyway; ChatGPT stops at "Couldn't discover OAuth settings". On nginx add this block before the <code>location ~ /.well-known</code> block (CloudPanel: the site's Vhost tab, in the server block on port 443), save, and open this screen again:</p>
+        <pre class="mt-2 overflow-x-auto rounded border border-amber-200 bg-white px-3 py-2 font-mono text-[11px] text-slate-800" data-mcp-nginx-block>location ^~ /.well-known/oauth- {
+    default_type application/json;
+    try_files $uri /index.php?$query_string;
+}</pre>
+        <p class="mt-2">Without access to the server's settings, behind Cloudflare: Rules &gt; Transform Rules &gt; Modify Response Header, for paths that start with <code>/.well-known/oauth-</code>, set <code>Content-Type</code> to <code>application/json</code>. More in docs/mcp.md.</p>
+      </div>
       <form method="post" action="{{ url('admin/mcp') }}" class="flex flex-wrap items-center gap-3 border-t border-slate-100 px-4 py-3">
         {{ csrf_field() }}
         <p class="text-xs text-slate-500">{{ enabled ? 'In Claude: Settings > Connectors > Add custom connector, with the address above. In ChatGPT: Developer mode, a new app with that address and OAuth.' : 'Off, the addresses above answer as ordinary pages and no connection works. Connections are kept and work again when it is on.' }}</p>
@@ -140,14 +150,28 @@
   </div>
   {% if enabled %}
   <script>
-    // The discovery documents are read from the browser: files the site could not write, on a server that does not pass /.well-known to it, show here.
+    // The discovery documents are read from the browser, the way an AI assistant asks for them: files the site could not write,
+    // on a server that does not pass /.well-known to it, show here, and so do files the server sends without a JSON type
+    // (nginx serves a file without an extension as application/octet-stream, which ChatGPT refuses).
+    var nginx = document.querySelector('[data-mcp-nginx]');
     document.querySelectorAll('[data-mcp-check]').forEach(function (el) {
-      fetch(new URL(el.getAttribute('data-mcp-check')).pathname, {credentials: 'omit'}).then(function (r) {
-        return r.ok ? r.json() : Promise.reject(r.status);
+      var label = el.textContent;
+      fetch(new URL(el.getAttribute('data-mcp-check')).pathname, {credentials: 'omit', cache: 'no-store'}).then(function (r) {
+        if (!r.ok) {
+          return Promise.reject('not answered: ' + r.status);
+        }
+        var type = r.headers.get('Content-Type') || 'no type';
+        return r.json().catch(function () { return Promise.reject('not JSON'); }).then(function () {
+          return /^application\/json/i.test(type) ? null : Promise.reject('sent as ' + type.split(';')[0] + ', not application/json');
+        });
       }).then(function () {
-        el.className = 'text-green-700'; el.textContent = '✓ ' + el.textContent;
-      }).catch(function () {
-        el.className = 'text-red-700'; el.textContent = '✗ ' + el.textContent + ' (not answered: the site could not write it into public/.well-known/, and the web server does not pass this address to the site)';
+        el.className = 'text-green-700'; el.textContent = '✓ ' + label;
+      }).catch(function (problem) {
+        problem = typeof problem === 'string' ? problem : 'not answered';
+        el.className = 'text-red-700'; el.textContent = '✗ ' + label + ' (' + problem + ')';
+        if (nginx) {
+          nginx.hidden = false;
+        }
       });
     });
   </script>
