@@ -42,6 +42,8 @@ os.makedirs('app/public/.well-known/oauth-protected-resource', exist_ok=True)
 open('app/public/.well-known/oauth-protected-resource/mcp', 'w').write('{}')
 root.submit('/admin/mcp', has_field('mcp_action'), button=('mcp_action', 'enable'))
 check('it is turned on', 'Turn off' in root.get('/admin/mcp')[2])
+html = root.get('/admin/mcp')[2]
+check('the screen checks the three discovery addresses for JSON and keeps the nginx block hidden until one fails', html.count('data-mcp-check=') == 3 and '/.well-known/oauth-protected-resource/mcp"' in html and re.search(r'<div hidden[^>]*data-mcp-nginx>', html) is not None and 'location ^~ /.well-known/oauth- {' in html and 'application/json' in html)
 
 # ---- discovery
 st, h, body = raw('GET', '/.well-known/oauth-protected-resource/mcp')

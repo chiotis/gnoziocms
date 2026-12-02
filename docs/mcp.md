@@ -19,6 +19,8 @@ location ^~ /.well-known/oauth- {
 
 The installer checks this on nginx once `public/` is the document root and shows the block when it is missing (optional: Continue anyway). It also ends with the block as its last instruction, before the admin opens, unless it saw nginx send JSON or the server is Apache or LiteSpeed (which read the `.htaccess`). Behind Varnish or a tunnel its own check often cannot reach the site, so the closing note is what reminds you.
 
+Admin > MCP checks it too: while MCP is on, the screen asks for the two documents and the `/mcp` form of the protected resource from the browser, marks each one that does not answer or is not sent as `application/json`, and then shows this block (and the Cloudflare rule below) under Server.
+
 Without access to the vhost, behind Cloudflare: Rules > Transform Rules > Modify Response Header, for `starts_with(http.request.uri.path, "/.well-known/oauth-")`, set `Content-Type` to `application/json`.
 
 The site's address comes from Settings > *Base URL* (`base_url`), or the address of the request when it is empty. It must be the public HTTPS address: tokens are bound to `<address>/mcp`.
