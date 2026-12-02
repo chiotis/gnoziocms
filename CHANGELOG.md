@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.352 — 2026-12-02 — Theme › Enhancements: smooth scrolling
+- **Theme > Enhancements** is a new section, in a group of its own, for effects on the public site. Each effect is off until it is turned on, and none runs for a visitor whose device asks for less motion.
+- Its first effect is **Smooth scrolling** (off by default), with a short, medium or long **glide**: scrolling the page with a mouse wheel eases to a stop instead of jumping in steps. The script (`themes/default/assets/js/smooth-scroll.js`) is loaded only while it is on. Touch, keys, the scroll bar, zooming, sideways scrolling, boxes that scroll on their own (menus, tables, maps, text areas, anything marked `data-native-scroll`) and an open phone menu keep the browser's own scrolling, and any other input stops a glide.
+- Tests: `smooth-scroll` (JS), `theme_page` (HTTP).
+
 ## 0.1.351 — 2026-12-02 — Admin › MCP warns when ChatGPT cannot read the discovery documents
 - **Admin > MCP** already fetched the two discovery documents from the browser, but only checked that they could be read, so a server that sent them as `application/octet-stream` looked fine. That is what nginx does when it serves `/.well-known/` itself (CloudPanel and other panels), and ChatGPT then stops at "Couldn't discover OAuth settings" while Claude and Codex connect. The screen now also checks that each is sent as `application/json`, and checks the `/mcp` form of the protected resource too. When one fails, it is marked with the reason, and a box under Server shows the nginx block from docs/mcp.md to add before `location ~ /.well-known`, plus the Cloudflare Transform Rule for when the vhost cannot be changed.
 - Tests: `mcp_oauth` (HTTP).

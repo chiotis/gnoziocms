@@ -171,6 +171,9 @@
   {% block scripts %}
   <script src="{{ theme_asset('js/site.js') }}"></script>
   {% if shop_enabled|default(false) %}<script src="{{ theme_asset('js/shop.js') }}" defer></script>{% endif %}
+  {# Theme settings › Enhancements: effects the site turns on. Each script stays away from visitors who ask for less motion. #}
+  {% set enhancements = theme_settings.enhancements|default({}) %}
+  {% if enhancements.smooth_scroll|default(false) %}<script src="{{ theme_asset('js/smooth-scroll.js') }}" defer data-glide="{{ enhancements.smooth_scroll_glide|default('medium') }}"></script>{% endif %}
   {# The Meta Pixel of Shop settings › Marketing: it runs once the visitor agrees, and sends the events the page gives it. Never on
      the account's pages, where passwords are typed and reset links carry their token (shop-pixel.js also stays off any address with
      a token, and cuts the order's key from the address before Meta's script reads it). #}

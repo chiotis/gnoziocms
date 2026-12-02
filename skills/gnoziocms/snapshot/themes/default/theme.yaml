@@ -1406,6 +1406,28 @@ settings:
         default: ''
         placeholder: https://x.com/…
 
+  # Effects on the public site. Each one is off until it is turned on, and none of them runs for a visitor whose device asks for
+  # less motion. New effects go here as more fields.
+  enhancements:
+    label: Enhancements
+    description: Effects on the public site, each off until you turn it on. Visitors whose device asks for less motion never see them.
+    columns: 2
+    fields:
+      smooth_scroll:
+        type: toggle
+        label: Smooth scrolling
+        help: Scrolling with a mouse wheel glides to a stop instead of jumping in steps. Touch screens and boxes that scroll on their own keep their usual scrolling.
+        default: false
+      smooth_scroll_glide:
+        type: select
+        label: Smooth scrolling glide
+        help: How long the page keeps moving after the wheel stops.
+        default: medium
+        options:
+          short: Short
+          medium: Medium
+          long: Long
+
   # Retired by Single Layouts (single_layouts, above): the values sites stored here are the starting point of their
   # single layouts until the Single Layouts tab is saved. The options stay: the editor offers them for one entry.
   hero_layouts:

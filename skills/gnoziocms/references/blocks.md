@@ -1,4 +1,4 @@
-# Blocks of this installation (GnozioCMS 0.1.340)
+# Blocks of this installation (GnozioCMS 0.1.351)
 
 ## Fields every block has
 
