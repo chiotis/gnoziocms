@@ -30,9 +30,10 @@
         ['Header and pages', ['header', 'transparent_header', 'hero_layouts', 'single_layouts', 'archive_layouts']],
         ['Footer', ['footer', 'footer_blocks', 'footer_legal']],
         ['Theme options', []],
+        ['Enhancements', ['enhancements']],
         ['Advanced', ['custom_css', 'transfer']]
       ] %}
-      {% set theme_icons = {branding: 'palette', typography: 'type', header: 'layout_top', transparent_header: 'layout_top', hero_layouts: 'image', single_layouts: 'page', archive_layouts: 'grid', footer: 'layout_bottom', footer_blocks: 'blocks', footer_legal: 'layout_bottom', social: 'share', custom_css: 'code', transfer: 'transfer'} %}
+      {% set theme_icons = {branding: 'palette', typography: 'type', header: 'layout_top', transparent_header: 'layout_top', hero_layouts: 'image', single_layouts: 'page', archive_layouts: 'grid', footer: 'layout_bottom', footer_blocks: 'blocks', footer_legal: 'layout_bottom', social: 'share', enhancements: 'sparkles', custom_css: 'code', transfer: 'transfer'} %}
       {% set named = [] %}
       {% for g in theme_groups %}{% set named = named|merge(g[1]) %}{% endfor %}
       {% set theme_nav = [] %}

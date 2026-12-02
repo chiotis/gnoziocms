@@ -168,6 +168,7 @@ run_js() {
   run_check "menu-editor" "$ROOT" node tests/js/menus-editor.test.js
   run_check "image-width-editor" "$ROOT" node tests/js/image-width.test.js
   run_check "nested-repeaters" "$ROOT" node tests/js/repeaters.test.js
+  run_check "smooth-scroll" "$ROOT" node tests/js/smooth-scroll.test.js
   run_check "template-bindings" "$ROOT" node tests/js/template-bindings.test.js
   run_check "list-bindings" "$ROOT" node tests/js/list-bindings.test.js
   run_check "shift-select" "$ROOT" node tests/js/shift-select.test.js

@@ -1,4 +1,4 @@
-# Theme settings of this installation (GnozioCMS 0.1.340)
+# Theme settings of this installation (GnozioCMS 0.1.351)
 
 Set with `python3 scripts/site_settings.py set theme section.field=value`. A text marked *translatable* takes a plain text or a map `{default: …, en: …}`.
 
@@ -287,6 +287,13 @@ Set with `python3 scripts/site_settings.py set theme section.field=value`. A tex
 | `linkedin` | url | (empty) | LinkedIn |
 | `youtube` | url | (empty) | YouTube |
 | `x` | url | (empty) | X (Twitter) |
+
+## `enhancements` — Enhancements
+
+| field | kind and choices | default | notes |
+|---|---|---|---|
+| `smooth_scroll` | toggle | false | Smooth scrolling. Scrolling with a mouse wheel glides to a stop instead of jumping in steps. Touch screens and boxes that scroll on their own keep their usual scrolling. |
+| `smooth_scroll_glide` | select; one of `short`, `medium`, `long` | medium | Smooth scrolling glide. How long the page keeps moving after the wheel stops. |
 
 ## `hero_layouts` — Hero Layouts
 

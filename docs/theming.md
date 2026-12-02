@@ -609,6 +609,12 @@ Footer:
 
 A site-specific block goes in `custom/blocks/<type>/` with the same files.
 
+## Enhancements
+
+Theme > Enhancements (the `enhancements` section of `theme.yaml`) holds effects on the public site. Each is off until it is turned on, and none of them runs for a visitor whose device asks for less motion (`prefers-reduced-motion`). An effect is a field here and a script or class the layout adds only while it is on, so a site that never turns one on loads nothing for it.
+
+- **Smooth scrolling** (`smooth_scroll`, with `smooth_scroll_glide`: short, medium, long): `assets/js/smooth-scroll.js` makes mouse-wheel scrolling of the page glide to a stop. Touch, keys, the scroll bar, zooming, sideways scrolling, boxes that scroll on their own (and anything marked `data-native-scroll`), and an open phone menu keep the browser's own scrolling; any other input stops a glide.
+
 ## Menu items
 
 A menu is a file in `content/menus/<key>.yaml`, placed in a place of the theme (Admin > Menus). Besides its address, its labels and its children, an item can say:

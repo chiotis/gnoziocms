@@ -19,8 +19,8 @@ st, _, html = root.get('/admin/theme')
 check('the theme has its own screen', st == 200 and re.search(r'<h1[^>]*>\s*Theme\s*</h1>', html) is not None, st)
 labels = re.findall(r'class="section-nav-link" data-section="([a-z_]+)"[^>]*><svg.*?</svg><span>([^<]+)</span>', html)
 keys = [k for k, _ in labels]
-check('every section the theme declares is in the list on the left, in groups: Branding gathers appearance, brand and design, Typography follows it; the two that gather how pages look come after the header; Footer Blocks follows the footer; a section no group names (Social) is under Theme options; Custom CSS then Export and import are last', keys == ['branding', 'typography', 'header', 'single_layouts', 'archive_layouts', 'footer', 'footer_blocks', 'social', 'custom_css', 'transfer'], keys)
-check('under the group headings', re.findall(r'<p class="section-nav-heading"[^>]*>([^<]+)</p>', html) == ['Brand', 'Header and pages', 'Footer', 'Theme options', 'Advanced'], re.findall(r'<p class="section-nav-heading"[^>]*>([^<]+)</p>', html))
+check('every section the theme declares is in the list on the left, in groups: Branding gathers appearance, brand and design, Typography follows it; the two that gather how pages look come after the header; Footer Blocks follows the footer; a section no group names (Social) is under Theme options; Enhancements has a group of its own; Custom CSS then Export and import are last', keys == ['branding', 'typography', 'header', 'single_layouts', 'archive_layouts', 'footer', 'footer_blocks', 'social', 'enhancements', 'custom_css', 'transfer'], keys)
+check('under the group headings', re.findall(r'<p class="section-nav-heading"[^>]*>([^<]+)</p>', html) == ['Brand', 'Header and pages', 'Footer', 'Theme options', 'Enhancements', 'Advanced'], re.findall(r'<p class="section-nav-heading"[^>]*>([^<]+)</p>', html))
 check('with the section names as labels', ('Branding' in [l for _, l in labels]) and ('Appearance' not in [l for _, l in labels]) and ('Brand' not in [l for _, l in labels]) and ('Header' in [l for _, l in labels]) and ('Single Layouts' in [l for _, l in labels]) and ('Archive Layouts' in [l for _, l in labels]) and 'Hero Layouts' not in [l for _, l in labels], labels)
 check('the first tab is open, the others hidden', html.count('data-panel=') == len(keys) and re.search(r'data-panel="%s"' % keys[0], html) is not None and html.count('section-panel space-y-4 hidden') == len(keys) - 1, (len(keys), html.count('space-y-4 hidden')))
 check('the list says which is open, once', len(re.findall(r'data-section="[a-z_]+" aria-current="page"', html)) == 1 and 'data-section="branding" aria-current="page"' in html)
@@ -41,6 +41,21 @@ st, _, html = root.get(hdr.get('Location') or '/admin/theme?saved=1&tab=header')
 check('with a confirmation', 'Saved.' in html)
 st, _, html = root.get('/admin/activity-logs')
 check('the change is in the activity log', 'theme.update' in html or 'Theme settings updated' in html)
+
+# ---- Enhancements: smooth scrolling is off until it is turned on, and then the pages load its script with the chosen glide
+st, _, html = root.get('/')
+check('smooth scrolling is off by default: no script on the pages', st == 200 and 'smooth-scroll.js' not in html, st)
+st, _, html = root.get('/admin/theme?tab=enhancements')
+check('Enhancements offers smooth scrolling and its glide', 'name="theme_settings[enhancements][smooth_scroll]"' in html and 'name="theme_settings[enhancements][smooth_scroll_glide]"' in html)
+on = [x for x in fields if not x[0].startswith('theme_settings[enhancements]')] + [('theme_settings[enhancements][smooth_scroll]', '1'), ('theme_settings[enhancements][smooth_scroll_glide]', 'long'), ('active_tab', 'enhancements')]
+st, hdr, _ = root.request('/admin/theme', data=on)
+check('turning it on is stored', st == 302 and 'smooth_scroll: true' in stored() and 'smooth_scroll_glide: long' in stored(), stored()[-300:])
+st, _, html = root.get('/')
+check('and the pages load the script with the glide', re.search(r'<script src="[^"]*js/smooth-scroll\.js[^"]*" defer data-glide="long"></script>', html) is not None, re.findall(r'<script[^>]*smooth[^>]*>', html))
+off = [x for x in fields if not x[0].startswith('theme_settings[enhancements]')] + [('theme_settings[enhancements][smooth_scroll_glide]', 'nonsense'), ('active_tab', 'enhancements')]
+root.request('/admin/theme', data=off)
+st, _, html = root.get('/')
+check('turning it off takes the script away again, and an unknown glide is not stored', 'smooth-scroll.js' not in html and 'smooth_scroll_glide: nonsense' not in stored(), stored()[-300:])
 
 # ---- Custom CSS: the site's own stylesheet is a text area, written to custom/assets/css/custom.css
 import os
