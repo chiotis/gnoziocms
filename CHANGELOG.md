@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.353 — 2026-12-02 — Theme › Enhancements moves under Theme options
+- **Theme > Enhancements** is now listed under the **Theme options** group, after Social profiles, instead of in a group of its own. Nothing else changes.
+- Tests: `theme_page` (HTTP).
+
 ## 0.1.352 — 2026-12-02 — Theme › Enhancements: smooth scrolling
 - **Theme > Enhancements** is a new section, in a group of its own, for effects on the public site. Each effect is off until it is turned on, and none runs for a visitor whose device asks for less motion.
 - Its first effect is **Smooth scrolling** (off by default), with a short, medium or long **glide**: scrolling the page with a mouse wheel eases to a stop instead of jumping in steps. The script (`themes/default/assets/js/smooth-scroll.js`) is loaded only while it is on. Touch, keys, the scroll bar, zooming, sideways scrolling, boxes that scroll on their own (menus, tables, maps, text areas, anything marked `data-native-scroll`) and an open phone menu keep the browser's own scrolling, and any other input stops a glide.
