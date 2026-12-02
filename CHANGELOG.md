@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.351 — 2026-12-02 — Admin › MCP warns when ChatGPT cannot read the discovery documents
+- **Admin > MCP** already fetched the two discovery documents from the browser, but only checked that they could be read, so a server that sent them as `application/octet-stream` looked fine. That is what nginx does when it serves `/.well-known/` itself (CloudPanel and other panels), and ChatGPT then stops at "Couldn't discover OAuth settings" while Claude and Codex connect. The screen now also checks that each is sent as `application/json`, and checks the `/mcp` form of the protected resource too. When one fails, it is marked with the reason, and a box under Server shows the nginx block from docs/mcp.md to add before `location ~ /.well-known`, plus the Cloudflare Transform Rule for when the vhost cannot be changed.
+- Tests: `mcp_oauth` (HTTP).
+
 ## 0.1.350 — 2026-11-30 — Always use HTTPS now redirects plain HTTP to HTTPS
 - **Settings > General > Always use HTTPS** used to send only the HSTS header, which search engines ignore: Google fetched the `http://` address, got the page with a canonical link to HTTPS, and listed it as "Alternate page with proper canonical tag". With the setting on, a visit over plain HTTP now gets a permanent redirect to the same host (without its port), path and query over HTTPS: 301 for GET and HEAD, 308 for forms, `Cache-Control: no-store` so no cache in front mixes HTTP and HTTPS up.
 - No redirect loops behind a proxy: there is no redirect when the request is on HTTPS (directly, or a trusted proxy says so), or when anything in front says the visitor came over HTTPS (`X-Forwarded-Proto`, Cloudflare's `CF-Visitor`, `X-Forwarded-Ssl`, `Front-End-Https`), even a proxy that is not in Trusted proxies, such as Cloudflare in Flexible mode. Those headers only hold the redirect back; they never make a request count as secure.
