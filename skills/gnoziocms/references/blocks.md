@@ -1,4 +1,4 @@
-# Blocks of this installation (GnozioCMS 0.1.351)
+# Blocks of this installation (GnozioCMS 0.1.354)
 
 ## Fields every block has
 
@@ -707,6 +707,24 @@ On the page of a term (a collection, a category), a link to the next term of its
 | `label` | text |  |
 | `previous_label` | text; only when `variant` is `b` or `o` or `t` or `h` |  |
 | `loop` | true / false; default `true` |  |
+
+### `pdf` — PDF
+A PDF shown on the page, to read without leaving it (a menu, a brochure, a report), with buttons to open it full screen and to download it.
+
+**Layouts** (`variant`): `framed` (Viewer with a bar), `plain` (Viewer only). First is the default.
+
+| field | kind and choices | notes |
+|---|---|---|
+| `eyebrow` | text |  |
+| `heading` | text |  |
+| `intro` | text (several lines) |  |
+| `file` | file | A PDF from the media library, or its address. A PDF on another site shows only if that site lets others show it; the Open button always works. |
+| `title` | text | Shown on the bar and read by screen readers. Leave empty to use the file name. |
+| `page` | whole number; 1 to 9999; default `1` |  |
+| `cover` | image | Phones that cannot show a PDF on the page (most Android phones) show this picture, for example the first page, with the Open button. |
+| `height` | choice; one of `short`, `tall`, `page`; default `tall` |  |
+| `toolbar` | true / false; default `true` | Zoom, pages and print, where the browser offers them. |
+| `download` | true / false; default `true` |  |
 
 ### `playlist` — YouTube playlist
 The videos of a YouTube playlist, drawn by the site as a grid, a list, a strip, or a player with the list beside it. Nothing is loaded from YouTube until a visitor plays a video. The playlist must be public or unlisted.

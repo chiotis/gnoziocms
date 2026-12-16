@@ -53,7 +53,7 @@
     return tag ? tag.getAttribute('content') : '';
   }
 
-  var ACCEPT = { image: 'image/*', video: 'video/*', audio: 'audio/*', track: '.gpx,.kml,.geojson,.json', all: '' };
+  var ACCEPT = { image: 'image/*', video: 'video/*', audio: 'audio/*', pdf: 'application/pdf,.pdf', track: '.gpx,.kml,.geojson,.json', all: '' };
   var timer = null;
   var request = 0;
 
@@ -222,7 +222,7 @@
     ui.next.classList.toggle('opacity-50', ui.next.disabled);
     var where = canUpload ? 'Upload one here, or drop it on this window.' : 'Upload them in Media.';
     ui.status.textContent = note ? note : payload.total === 0
-      ? (state.q || state.tag ? 'Nothing matches.' : (state.kind === 'video' ? 'The media library has no videos yet. ' + where : state.kind === 'audio' ? 'The media library has no sound files yet (MP3, WAV, OGG or M4A). ' + where : state.kind === 'all' ? 'The media library has no files yet. ' + where : state.kind === 'track' ? 'The media library has no route files yet (GPX, KML or GeoJSON). ' + where : 'The media library has no images yet. ' + where))
+      ? (state.q || state.tag ? 'Nothing matches.' : (state.kind === 'video' ? 'The media library has no videos yet. ' + where : state.kind === 'audio' ? 'The media library has no sound files yet (MP3, WAV, OGG or M4A). ' + where : state.kind === 'pdf' ? 'The media library has no PDFs yet. ' + where : state.kind === 'all' ? 'The media library has no files yet. ' + where : state.kind === 'track' ? 'The media library has no route files yet (GPX, KML or GeoJSON). ' + where : 'The media library has no images yet. ' + where))
       : '';
   }
 
@@ -251,8 +251,8 @@
     if (!dialog) build();
     callback = onPick;
     options = options || {};
-    state = { q: '', tag: '', page: 1, kind: kind === 'video' || kind === 'all' || kind === 'track' || kind === 'audio' ? kind : 'image', multiple: !!options.multiple, chosen: (options.chosen || []).slice() };
-    var noun = state.kind === 'video' ? 'video' : (state.kind === 'all' ? 'file' : (state.kind === 'track' ? 'route file' : (state.kind === 'audio' ? 'sound file' : 'image')));
+    state = { q: '', tag: '', page: 1, kind: kind === 'video' || kind === 'all' || kind === 'track' || kind === 'audio' || kind === 'pdf' ? kind : 'image', multiple: !!options.multiple, chosen: (options.chosen || []).slice() };
+    var noun = state.kind === 'video' ? 'video' : (state.kind === 'all' ? 'file' : (state.kind === 'track' ? 'route file' : (state.kind === 'audio' ? 'sound file' : (state.kind === 'pdf' ? 'PDF' : 'image'))));
     var title = state.multiple ? 'Add ' + noun + 's' : 'Choose a ' + noun;
     dialog.setAttribute('aria-label', title);
     dialog.querySelector('h2').textContent = title;
@@ -278,7 +278,7 @@
     var video = kind !== 'image';
     var thumb = el('img', { alt: '', class: 'h-9 w-9 shrink-0 rounded border border-slate-200 bg-slate-50 object-cover' });
     var choose = el('button', { type: 'button', class: CLS.btn + ' shrink-0 lc-library', text: 'Library' });
-    choose.setAttribute('aria-label', kind === 'video' ? 'Choose a video from the media library' : (kind === 'image' ? 'Choose from the media library' : (kind === 'audio' ? 'Choose a sound file from the media library' : 'Choose a file from the media library')));
+    choose.setAttribute('aria-label', kind === 'video' ? 'Choose a video from the media library' : (kind === 'image' ? 'Choose from the media library' : (kind === 'audio' ? 'Choose a sound file from the media library' : (kind === 'pdf' ? 'Choose a PDF from the media library' : 'Choose a file from the media library'))));
     input.parentNode.insertBefore(wrap, input);
     wrap.appendChild(thumb);
     wrap.appendChild(input);

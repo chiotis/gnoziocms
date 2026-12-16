@@ -671,6 +671,11 @@ final class BlockRenderer
             $values['items'] = $this->downloads($values['items']);
             $values['_empty'] = $values['items'] === [];
         }
+        if ($type === 'pdf') {
+            // The file and title are worked out again (no #, the file's name as the title), so they take the place of the typed ones.
+            $values = $this->pdf($values) + $values;
+            $values['_empty'] = $values['src'] === '';
+        }
         if ($type === 'table') {
             $values += self::tableData((string)$values['head'], (string)$values['rows'], (bool)$values['align_numbers']);
             $values['_empty'] = $values['body'] === [];
@@ -776,6 +781,52 @@ final class BlockRenderer
             ];
         }
         return $items;
+    }
+
+    /**
+     * The PDF of a PDF block: the address the viewer opens (at the chosen page, with or without the browser's toolbar), its
+     * title (the file's name when the editor gave none), its size when it is one of the site's uploads, and whether it is on
+     * another site. A file that is not a PDF, or none, leaves the block empty.
+     *
+     * @param array<string, mixed> $values
+     * @return array{src: string, file?: string, title: string, size: string, external: bool}
+     */
+    private function pdf(array $values): array
+    {
+        $file = trim((string)($values['file'] ?? ''));
+        $path = (string)(parse_url($file, PHP_URL_PATH) ?? '');
+        if ($file === '' || strtolower(pathinfo($path, PATHINFO_EXTENSION)) !== 'pdf') {
+            return ['src' => '', 'title' => '', 'size' => '', 'external' => false];
+        }
+        // The viewer's own settings go after # (Chrome, Edge, Firefox and Safari read page; toolbar is Chrome's and Edge's).
+        $file = (string)preg_replace('/#.*$/s', '', $file);
+        $hash = [];
+        $page = (int)($values['page'] ?? 1);
+        if ($page > 1) {
+            $hash[] = 'page=' . $page;
+        }
+        if (($values['toolbar'] ?? true) === false) {
+            $hash[] = 'toolbar=0';
+        }
+        // The pages' sidebar stays closed: the viewer is narrower than a tab, and the page itself is what is read.
+        $hash[] = 'navpanes=0';
+        $hash[] = 'view=FitH';
+        $title = trim((string)($values['title'] ?? ''));
+        if ($title === '') {
+            $title = trim((string)preg_replace('/[\s_-]+/u', ' ', rawurldecode(pathinfo($path, PATHINFO_FILENAME))));
+        }
+        $size = '';
+        if (isset($this->providers['file'])) {
+            $bytes = ($this->providers['file'])($file);
+            $size = $bytes === null ? '' : Format::bytes($bytes);
+        }
+        return [
+            'src' => $file . '#' . implode('&', $hash),
+            'file' => $file,
+            'title' => $title !== '' ? $title : 'PDF',
+            'size' => $size,
+            'external' => (bool)preg_match('#^https?://#i', $file),
+        ];
     }
 
     /**

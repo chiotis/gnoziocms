@@ -1,0 +1,53 @@
+label: PDF
+description: A PDF shown on the page, to read without leaving it (a menu, a brochure, a report), with buttons to open it full screen and to download it.
+category: Media
+variants:
+  framed: Viewer with a bar
+  plain: Viewer only
+design_fields: [height, toolbar, download]
+fields:
+  eyebrow:
+    type: text
+    label: Eyebrow
+  heading:
+    type: text
+    label: Heading
+  intro:
+    type: textarea
+    label: Introduction
+  file:
+    type: file
+    kind: pdf
+    label: PDF file
+    help: A PDF from the media library, or its address. A PDF on another site shows only if that site lets others show it; the Open button always works.
+  title:
+    type: text
+    label: Title
+    help: Shown on the bar and read by screen readers. Leave empty to use the file name.
+  page:
+    type: number
+    label: Open at page
+    default: 1
+    min: 1
+    max: 9999
+  cover:
+    type: image
+    label: Picture for phones
+    help: 'Phones that cannot show a PDF on the page (most Android phones) show this picture, for example the first page, with the Open button.'
+  height:
+    type: select
+    label: Height
+    default: tall
+    options:
+      short: Short (60% of the screen)
+      tall: Tall (85% of the screen)
+      page: A whole page (A4)
+  toolbar:
+    type: toggle
+    label: Show the browser's PDF toolbar
+    default: true
+    help: Zoom, pages and print, where the browser offers them.
+  download:
+    type: toggle
+    label: Offer the file for download
+    default: true

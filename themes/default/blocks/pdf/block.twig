@@ -1,0 +1,44 @@
+{#
+  PDF: a PDF shown on the page in the browser's own viewer, with a bar that names it and opens it in a new tab or downloads it.
+  The script (block.js) puts the viewer in; a browser that cannot show a PDF on a page (most Android phones) gets the picture
+  for phones and an Open button instead. Without JavaScript the viewer is in the page as it is. Labels come from the theme's
+  translations.
+#}
+{% import 'components/ui.twig' as ui %}
+{% set open_label = t('pdf.open', 'Open') %}
+{% set download_label = t('pdf.download', 'Download') %}
+<div class="container">
+  {{ ui.section_header(block, heading_tag, block_uid, 'left') }}
+  {% if block.src %}
+  <figure class="pdf-viewer pdf-h-{{ block.height ?: 'tall' }}{% if block.variant == 'plain' %} is-plain{% endif %}" data-pdf data-src="{{ block.src }}" data-title="{{ block.title }}">
+    {% if block.variant != 'plain' %}
+    <figcaption class="pdf-bar">
+      <span class="pdf-badge" aria-hidden="true">PDF</span>
+      <span class="pdf-name">
+        <span class="pdf-title">{{ block.title }}</span>
+        {% if block.size %}<span class="pdf-size">{{ block.size }}</span>{% endif %}
+      </span>
+      <span class="pdf-actions">
+        <a class="pdf-action" href="{{ block.file }}" target="_blank" rel="noopener">{{ icon('arrow-up-right') }}<span class="pdf-action-label">{{ open_label }}</span><span class="visually-hidden">: {{ block.title }} ({{ t('pdf.new_tab', 'opens in a new tab') }})</span></a>
+        {% if block.download %}<a class="pdf-action" href="{{ block.file }}"{% if not block.external %} download{% endif %}>{{ icon('download') }}<span class="pdf-action-label">{{ download_label }}</span><span class="visually-hidden">: {{ block.title }}</span></a>{% endif %}
+      </span>
+    </figcaption>
+    {% else %}
+    <figcaption class="visually-hidden">{{ block.title }}</figcaption>
+    {% endif %}
+    <div class="pdf-frame">
+      <noscript><iframe class="pdf-embed" src="{{ block.src }}" title="{{ block.title }}" loading="lazy"></iframe></noscript>
+      <div class="pdf-fallback" data-pdf-fallback hidden>
+        {% if block.cover %}
+          <a class="pdf-cover" href="{{ block.file }}" target="_blank" rel="noopener" tabindex="-1" aria-hidden="true">{{ image(block.cover, {alt: '', sizes: '(min-width: 900px) 40rem, 100vw', max_width: 1200}) }}</a>
+        {% endif %}
+        <p class="pdf-fallback-text">{{ t('pdf.fallback', 'This device opens the PDF in its own viewer.') }}</p>
+        <p class="pdf-fallback-actions">
+          <a class="btn btn-primary" href="{{ block.file }}" target="_blank" rel="noopener">{{ t('pdf.open_file', 'Open the PDF') }}{{ icon('arrow-up-right', 'btn-icon') }}</a>
+          {% if block.download %}<a class="btn btn-secondary" href="{{ block.file }}"{% if not block.external %} download{% endif %}>{{ icon('download', 'btn-icon') }}{{ download_label }}{% if block.size %} ({{ block.size }}){% endif %}</a>{% endif %}
+        </p>
+      </div>
+    </div>
+  </figure>
+  {% endif %}
+</div>
