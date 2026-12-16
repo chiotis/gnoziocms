@@ -147,7 +147,7 @@
           <ul class="divide-y divide-slate-100 text-xs">
             {% for p in payments %}
               <li class="px-4 py-2">
-                <div class="flex items-center justify-between gap-2"><span class="font-medium text-slate-800">{{ {viva: 'Viva Wallet', cardlink: 'Cardlink'}[p.provider] ?? p.provider }} · {{ p.amount }}</span>{{ ui.badge(p.status, {paid: 'green', started: 'amber', failed: 'red'}[p.status] ?? 'slate') }}</div>
+                <div class="flex items-center justify-between gap-2"><span class="font-medium text-slate-800">{{ {viva: 'Viva Wallet', cardlink: 'Cardlink'}[p.provider] ?? p.provider }} · {{ p.amount }}</span>{{ ui.badge(p.status, {paid: 'green', started: 'amber', authorized: 'amber', failed: 'red'}[p.status] ?? 'slate') }}</div>
                 <div class="mt-0.5 font-mono text-slate-400">{{ p.reference }}{% if p.transaction_id %} · {{ p.transaction_id }}{% endif %}</div>
                 {% if p.refunded_cents > 0 %}<div class="mt-0.5 text-red-600">Refunded {{ p.refunded }}</div>{% endif %}
               </li>

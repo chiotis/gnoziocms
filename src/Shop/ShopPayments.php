@@ -17,6 +17,8 @@ final class ShopPayments
     public const STARTED = 'started';
     public const PAID = 'paid';
     public const FAILED = 'failed';
+    /** The bank holds the money (a pre-authorisation) but has not taken it: the order waits on hold until it is captured. */
+    public const AUTHORIZED = 'authorized';
 
     public function __construct(private SystemDatabase $database)
     {
@@ -66,6 +68,21 @@ final class ShopPayments
         return $stmt->rowCount() === 1;
     }
 
+    /** Marks a payment authorised (not captured) by a transaction, once: false when it was not waiting. */
+    public function markAuthorized(int $id, string $transactionId, string $detail = ''): bool
+    {
+        $stmt = $this->pdo()->prepare("UPDATE shop_payments SET status = 'authorized', transaction_id = :tx, detail = :detail, updated_at = :now WHERE id = :id AND status IN ('started', 'failed')");
+        $stmt->execute(['tx' => $transactionId, 'detail' => mb_substr($detail, 0, 500), 'now' => time(), 'id' => $id]);
+        return $stmt->rowCount() === 1;
+    }
+
+    /** The installments the customer chose for an attempt still waiting (0: all at once). */
+    public function setInstallments(int $id, int $installments): void
+    {
+        $this->pdo()->prepare("UPDATE shop_payments SET installments = :n, updated_at = :now WHERE id = :id AND status = 'started'")
+            ->execute(['n' => max(0, $installments), 'now' => time(), 'id' => $id]);
+    }
+
     public function markFailed(int $id, string $detail = ''): void
     {
         $this->pdo()->prepare("UPDATE shop_payments SET status = 'failed', detail = :detail, updated_at = :now WHERE id = :id AND status = 'started'")
@@ -108,6 +125,7 @@ final class ShopPayments
         foreach (['id', 'order_id', 'amount_cents', 'refunded_cents', 'created_at', 'updated_at'] as $int) {
             $row[$int] = (int)$row[$int];
         }
+        $row['installments'] = (int)($row['installments'] ?? 0);
         return $row;
     }
 

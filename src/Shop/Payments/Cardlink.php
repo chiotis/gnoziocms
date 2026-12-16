@@ -42,6 +42,11 @@ final class Cardlink implements PaymentProvider, ChecksPayments
     public const FAILED = ['CANCELED', 'REFUSED', 'REFUSEDRISK', 'ERROR'];
     /** Fields of an answer that its digest does not cover (the loyalty "bonus" ones have their own). */
     private const NOT_SIGNED = ['_charset_', 'digest', 'submitButton', 'xlsbonusadjamt', 'xlsbonustxid', 'xlsbonusstatus', 'xlsbonusdetails', 'xlsbonusdigest'];
+    /**
+     * The longest address, city and email the acquirers take (Cardlink's spec: billAddress, billCity, shipAddress, shipCity 50,
+     * payerEmail 64). The checkout asks for shorter ones when the customer pays with Cardlink, so nothing is cut off.
+     */
+    public const LIMITS = ['address' => 50, 'city' => 50, 'email' => 64];
     /** Every status an answer can have (REFUSEDRISK: refused for its risk score). */
     public const STATUSES = ['AUTHORIZED', 'CAPTURED', 'CANCELED', 'REFUSED', 'REFUSEDRISK', 'ERROR'];
     /** The fields of an answer, in the order of Cardlink's spec (Redirect integration, transaction response). */
@@ -150,18 +155,19 @@ final class Cardlink implements PaymentProvider, ChecksPayments
             'orderDesc' => $text('Order ' . $order['number'], 128),
             'orderAmount' => ShopMoney::plain((int)$payment['amount_cents']),
             'currency' => 'EUR',
-            'payerEmail' => $text($order['email'] ?? '', 64),
+            'payerEmail' => $text($order['email'] ?? '', self::LIMITS['email']),
             'payerPhone' => (string)preg_replace('/[^0-9+]/', '', (string)($billing['phone'] ?? '')),
             'billCountry' => $text($billing['country'] ?? '', 2),
             'billZip' => $text($billing['postcode'] ?? '', 16),
-            'billCity' => $text($billing['city'] ?? '', 64),
-            'billAddress' => $text($billing['address'] ?? '', 100),
+            'billCity' => $text($billing['city'] ?? '', self::LIMITS['city']),
+            'billAddress' => $text($billing['address'] ?? '', self::LIMITS['address']),
             'shipCountry' => $text($shipping['country'] ?? '', 2),
             'shipZip' => $text($shipping['postcode'] ?? '', 16),
-            'shipCity' => $text($shipping['city'] ?? '', 64),
-            'shipAddress' => $text($shipping['address'] ?? '', 100),
+            'shipCity' => $text($shipping['city'] ?? '', self::LIMITS['city']),
+            'shipAddress' => $text($shipping['address'] ?? '', self::LIMITS['address']),
             'trType' => '1',
         ];
+        $this->payments->setInstallments((int)$payment['id'], $installments > 1 ? $installments : 0);
         if ($installments > 1) {
             $fields['extInstallmentoffset'] = '0';
             $fields['extInstallmentperiod'] = (string)$installments;
@@ -345,6 +351,7 @@ final class Cardlink implements PaymentProvider, ChecksPayments
             }
         }
         $payments = [];
+        $held = [];
         $givenBack = [];
         $statuses = [];
         foreach ($mine as $details) {
@@ -359,11 +366,29 @@ final class Cardlink implements PaymentProvider, ChecksPayments
             }
             if (in_array($status, self::PAID, true)) {
                 $payments[] = $details;
+            } elseif ($status === 'AUTHORIZED') {
+                $held[] = $details;
             }
         }
         if ($givenBack !== []) {
             // Not believed either way: paid, and some or all of it given back (or voided) since.
             return ['error' => 'Cardlink lists money given back for this payment; check it in the bank\'s back office.'] + $none;
+        }
+        if ($payments === [] && $held !== []) {
+            // Authorised, not captured: the checkout puts the order on hold (ShopCheckout::confirm()).
+            $first = $held[0];
+            $currency = strtoupper((string)($first['Currency'] ?? ''));
+            if (!in_array($currency, ['EUR', '978'], true)) {
+                return ['error' => 'Cardlink\'s answer about the payment is not in euros (' . ($currency !== '' ? mb_substr($currency, 0, 8) : 'no currency') . ').'] + $none;
+            }
+            return [
+                'ok' => true,
+                'transaction_id' => (string)($first['TxId'] ?? $first['PaymentRef'] ?? ''),
+                'amount_cents' => ShopMoney::cents($first['OrderAmount'] ?? null) ?? -1,
+                'currency' => 'EUR',
+                'status' => 'AUTHORIZED',
+                'pay_method' => mb_substr((string)($first['PaymentMethod'] ?? ''), 0, 20),
+            ] + $none;
         }
         if ($payments !== []) {
             $first = $payments[0];
@@ -459,8 +484,10 @@ final class Cardlink implements PaymentProvider, ChecksPayments
     }
 
     /**
-     * Check connection: a StatusRequest for an order that does not exist. A wrong Merchant ID or secret is refused as such; the
-     * right ones get "no such order".
+     * Check connection: a StatusRequest for an order that does not exist. Only the bank's own "no such order" counts as the keys
+     * working (the bank checks the Merchant ID and the digest before it looks for the order); a refusal of the keys says so, and
+     * anything else (maintenance, an error, a status for an order that cannot exist, an answer with a wrong digest) says the
+     * connection could not be confirmed, with what the bank said (audit of 2026-12).
      *
      * @return array{ok: bool, message: string}
      */
@@ -476,10 +503,17 @@ final class Cardlink implements PaymentProvider, ChecksPayments
             return ['ok' => false, 'message' => 'Cardlink could not be asked (' . $where . '): ' . $answer['error']];
         }
         $said = (string)($answer['data']['ErrorMessage'] ?? $answer['data']['Description'] ?? '');
-        if (preg_match('/digest|auth|merchant|\bmid\b|signature|permission|denied/i', $said) === 1) {
-            return ['ok' => false, 'message' => 'Cardlink did not accept the Merchant ID and shared secret (' . $where . '): ' . mb_substr($said, 0, 160) . (!empty($settings['test']) ? ' Test mode is on: the test host knows only test Merchant IDs.' : '')];
+        $quote = $said !== '' ? ': "' . mb_substr($said, 0, 160) . '"' : '';
+        if (preg_match('/digest|auth|merchant|\bmid\b|signature|permission|denied/i', $said) === 1 && !self::notFound($said)) {
+            return ['ok' => false, 'message' => 'Cardlink did not accept the Merchant ID and shared secret (' . $where . ')' . $quote . '.' . (!empty($settings['test']) ? ' Test mode is on: the test host knows only test Merchant IDs.' : '')];
         }
-        return ['ok' => true, 'message' => 'Cardlink answers (' . $where . ')' . ($said !== '' ? ': "' . mb_substr($said, 0, 120) . '"' : '') . '. The keys look right; a test payment proves it.'];
+        if ($answer['signed'] === false) {
+            return ['ok' => false, 'message' => 'Cardlink answered (' . $where . '), but its answer is not signed with this shared secret: check the secret.'];
+        }
+        if (self::notFound($said)) {
+            return ['ok' => true, 'message' => 'Cardlink accepted the Merchant ID and shared secret (' . $where . ')' . $quote . '. A test payment proves the rest.'];
+        }
+        return ['ok' => false, 'message' => 'Cardlink answered (' . $where . '), but not as expected, so the keys could not be confirmed' . ($quote !== '' ? $quote : ' (an answer with no message)') . '. If the bank is under maintenance, try again later.'];
     }
 
     /** Whether what the acquirer said is its "no such order" answer (the order id was never used for a payment). */

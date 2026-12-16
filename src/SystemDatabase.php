@@ -204,6 +204,18 @@ final class SystemDatabase
                 $db->exec('ALTER TABLE shop_coupons ADD COLUMN customers_only INTEGER NOT NULL DEFAULT 0');
             }
         });
+        // How an order was paid, as the bank says (card brand or IRIS) and in how many installments: on the order, for its page and
+        // emails; the installments chosen also on each payment attempt, from the step before the bank's page.
+        $this->applyMigration($pdo, '202612160001_shop_payment_method', function (PDO $db): void {
+            foreach (['shop_orders' => ['pay_method' => "TEXT NOT NULL DEFAULT ''", 'installments' => 'INTEGER NOT NULL DEFAULT 0'], 'shop_payments' => ['installments' => 'INTEGER NOT NULL DEFAULT 0']] as $table => $wanted) {
+                $columns = array_column($db->query('PRAGMA table_info(' . $table . ')')->fetchAll(PDO::FETCH_ASSOC), 'name');
+                foreach ($columns !== [] ? $wanted : [] as $name => $type) {
+                    if (!in_array($name, $columns, true)) {
+                        $db->exec("ALTER TABLE {$table} ADD COLUMN {$name} {$type}");
+                    }
+                }
+            }
+        });
     }
 
     /**

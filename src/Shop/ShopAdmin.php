@@ -92,7 +92,11 @@ final class ShopAdmin
                 'name' => ShopAddress::name($order['billing']),
                 'billing_lines' => ShopAddress::lines($order['billing'], 'en'),
                 'shipping_lines' => ShopAddress::lines($order['shipping'], 'en'),
-                'payment_label' => ['viva' => 'Viva Wallet', 'cardlink' => 'Cardlink', 'bank_transfer' => 'Bank transfer', 'cod' => 'Cash on delivery'][$order['payment_method']] ?? $order['payment_method'],
+                'payment_label' => implode(' · ', array_filter([
+                    ['viva' => 'Viva Wallet', 'cardlink' => 'Cardlink', 'bank_transfer' => 'Bank transfer', 'cod' => 'Cash on delivery'][$order['payment_method']] ?? $order['payment_method'],
+                    (string)$order['pay_method'],
+                    (int)$order['installments'] > 1 ? $order['installments'] . ' installments' : '',
+                ])),
                 'money' => array_map(static fn(int $c): string => ShopMoney::format($c, 'en'), ['items' => $order['items_cents'], 'discount' => -$order['discount_cents'], 'shipping' => $order['shipping_cents'], 'fee' => $order['fee_cents'], 'tax' => $order['tax_cents'], 'total' => $order['total_cents']]),
                 'public_url' => ($this->orderUrl)($order),
             ],
