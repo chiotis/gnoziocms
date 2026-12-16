@@ -210,10 +210,10 @@ final class ShopOrders
         return array_map(static fn(array $r): array => ['product_id' => (string)$r['product_id'], 'variant_key' => (string)$r['variant_key'], 'quantity' => (int)$r['quantity']], $rows);
     }
 
-    /** @param array<string, string|int|null> $fields carrier, tracking, stock_held, paid_at */
+    /** @param array<string, string|int|null> $fields carrier, tracking, stock_held, paid_at, customer_id, pay_method, installments */
     public function update(int $id, array $fields): void
     {
-        $allowed = array_intersect_key($fields, array_flip(['carrier', 'tracking', 'stock_held', 'paid_at', 'customer_id']));
+        $allowed = array_intersect_key($fields, array_flip(['carrier', 'tracking', 'stock_held', 'paid_at', 'customer_id', 'pay_method', 'installments']));
         if ($allowed === []) {
             return;
         }
@@ -321,6 +321,8 @@ final class ShopOrders
         foreach (['id', 'items_cents', 'discount_cents', 'shipping_cents', 'fee_cents', 'tax_cents', 'total_cents', 'gift_wrap', 'stock_held', 'reserve_until', 'created_at', 'updated_at'] as $int) {
             $order[$int] = (int)$row[$int];
         }
+        $order['pay_method'] = (string)($row['pay_method'] ?? '');
+        $order['installments'] = (int)($row['installments'] ?? 0);
         $order['customer_id'] = $row['customer_id'] === null ? null : (int)$row['customer_id'];
         $order['paid_at'] = $row['paid_at'] === null ? null : (int)$row['paid_at'];
         foreach (['billing', 'shipping'] as $json) {

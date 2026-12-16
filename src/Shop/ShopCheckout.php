@@ -189,6 +189,10 @@ final class ShopCheckout
         if ($quote['payment'] === null || ($input['payment'] ?? '') !== $quote['payment']['id']) {
             $errors[] = 'payment';
         }
+        if (($input['payment'] ?? '') === Payments\Cardlink::ID) {
+            // The bank's page takes a shorter address, city and email than the shop: asked for here, so nothing is cut off there.
+            $errors = array_merge($errors, self::tooLong(Payments\Cardlink::LIMITS, $email, $billing, !empty($input['ship_elsewhere']) ? $shipping : null));
+        }
         if ($quote['coupon'] !== null && !$quote['coupon']['ok']) {
             $errors[] = 'coupon_' . $quote['coupon']['error'];
         }
@@ -350,6 +354,15 @@ final class ShopCheckout
                 $this->downloads->revoke($id);
             }
         }
+        if ($to === 'paid' && $this->payments !== null) {
+            // An authorised payment captured in the bank's back office: marking the order paid marks the payment paid too, so it
+            // can be refunded from the order's screen.
+            foreach ($this->payments->forOrder($id) as $payment) {
+                if ($payment['status'] === ShopPayments::AUTHORIZED && $this->payments->markPaid((int)$payment['id'], (string)$payment['transaction_id'], trim((string)$payment['detail'] . '; captured, marked paid'))) {
+                    $this->orders->addEvent($id, 'payment', 'The authorised payment (transaction ' . $payment['transaction_id'] . ') is counted as captured.', $actor);
+                }
+            }
+        }
         if ($to === 'paid' && $this->onPaid !== null) {
             // What else a payment sets off (the purchase sent to Meta): never in the way of the order itself.
             try {
@@ -417,7 +430,10 @@ final class ShopCheckout
             $this->orders->addEvent($id, 'payment', 'The payment did not go through (' . $providerId . ', status ' . $tx['status'] . ').', $actor);
             return ['outcome' => 'failed', 'order' => $order, 'message' => ''];
         }
-        if (!$tx['paid']) {
+        // AUTHORIZED: the bank holds the money but has not taken it (a pre-authorisation). The order goes on hold, its stock taken,
+        // until whoever runs the shop captures it in the bank's back office and marks it paid (audit of 2026-12).
+        $authorized = strtoupper((string)($tx['status'] ?? '')) === 'AUTHORIZED' && !$tx['paid'];
+        if (!$tx['paid'] && !$authorized) {
             return ['outcome' => 'pending', 'order' => $order, 'message' => ''];
         }
         $currencyOk = in_array(strtoupper($tx['currency']), ['', '978', 'EUR'], true);
@@ -425,7 +441,23 @@ final class ShopCheckout
             $this->orders->addEvent($id, 'payment', 'A payment that does not match the order was refused: ' . ShopMoney::plain(max(0, $tx['amount_cents'])) . ' ' . $tx['currency'] . ' for "' . mb_substr((string)($tx['merchant_trns'] ?? $tx['reference']), 0, 40) . '" (transaction ' . $tx['transaction_id'] . ').', $actor);
             return ['outcome' => 'mismatch', 'order' => $order, 'message' => ''];
         }
-        if (!$this->payments->markPaid((int)$payment['id'], $tx['transaction_id'], 'Status ' . $tx['status'] . (($tx['installments'] ?? 0) > 1 ? ', ' . $tx['installments'] . ' installments' : ''))) {
+        $installments = (int)($tx['installments'] ?? 0) > 1 ? (int)$tx['installments'] : ((int)($payment['installments'] ?? 0) > 1 ? (int)$payment['installments'] : 0);
+        $tx['installments'] = $installments;
+        $method = self::payMethod((string)($tx['pay_method'] ?? ''));
+        $how = ($method !== '' ? ', ' . $method : '') . ($installments > 1 ? ', in ' . $installments . ' installments' : '');
+        if ($authorized) {
+            if (!$this->payments->markAuthorized((int)$payment['id'], $tx['transaction_id'], 'Status AUTHORIZED' . $how)) {
+                return ['outcome' => 'authorized', 'order' => $order, 'message' => ''];
+            }
+            $this->orders->update($id, ['pay_method' => $method, 'installments' => $installments]);
+            $this->orders->addEvent($id, 'payment', 'The bank only authorised the payment with ' . $providerId . ': ' . ShopMoney::plain($tx['amount_cents']) . ' EUR, transaction ' . $tx['transaction_id'] . $how . '. The money is held, not taken: capture it in the bank\'s back office, then mark the order paid.', $actor);
+            if ($order['status'] === 'pending_payment') {
+                $this->changeStatus($id, 'on_hold', $actor, 'Waiting for the payment to be captured.');
+                return ['outcome' => 'authorized', 'order' => $this->orders->get($id), 'message' => ''];
+            }
+            return ['outcome' => 'authorized', 'order' => $order, 'message' => ''];
+        }
+        if (!$this->payments->markPaid((int)$payment['id'], $tx['transaction_id'], 'Status ' . $tx['status'] . ($installments > 1 ? ', ' . $installments . ' installments' : '') . ($method !== '' ? ', ' . $method : ''))) {
             $known = (string)($this->payments->byReference($providerId, $tx['reference'])['transaction_id'] ?? '');
             if ($tx['transaction_id'] !== '' && $known !== '' && $tx['transaction_id'] !== $known) {
                 // The same attempt paid by another transaction: money taken twice (audit of 2026-12).
@@ -433,7 +465,7 @@ final class ShopCheckout
             }
             return ['outcome' => 'already', 'order' => $order, 'message' => ''];
         }
-        $this->orders->addEvent($id, 'payment', 'Paid with ' . $providerId . ': ' . ShopMoney::plain($tx['amount_cents']) . ' EUR, transaction ' . $tx['transaction_id'] . (($tx['installments'] ?? 0) > 1 ? ', in ' . $tx['installments'] . ' installments' : '') . (($tx['pay_method'] ?? '') !== '' ? ', ' . $tx['pay_method'] : '') . '.', $actor);
+        $this->orders->addEvent($id, 'payment', 'Paid with ' . $providerId . ': ' . ShopMoney::plain($tx['amount_cents']) . ' EUR, transaction ' . $tx['transaction_id'] . $how . '.', $actor);
         if (($tx['note'] ?? '') !== '') {
             $this->orders->addEvent($id, 'payment', 'Attention: ' . $tx['note'], $actor);
         }
@@ -443,7 +475,10 @@ final class ShopCheckout
             // money was taken more than once, and whoever runs the shop must give the rest back.
             $this->orders->addEvent($id, 'payment', 'Attention: this order is now paid ' . (count($others) + 1) . ' times (transactions ' . implode(', ', array_map(static fn(array $p): string => (string)$p['transaction_id'], $others)) . ' and ' . $tx['transaction_id'] . '). Refund the extra payment in the bank\'s back office.', $actor);
         }
-        if ($order['status'] === 'pending_payment') {
+        if ($others === []) {
+            $this->orders->update($id, ['pay_method' => $method, 'installments' => $installments]);
+        }
+        if (in_array($order['status'], ['pending_payment', 'on_hold'], true)) {
             $this->changeStatus($id, 'paid', $actor);
             return ['outcome' => 'paid', 'order' => $this->orders->get($id), 'message' => ''];
         }
@@ -452,6 +487,45 @@ final class ShopCheckout
             return ['outcome' => 'late', 'order' => $order, 'message' => ''];
         }
         return ['outcome' => 'already', 'order' => $order, 'message' => ''];
+    }
+
+    /**
+     * The fields longer than a payment provider takes, as errors: email_long, billing_address_long, shipping_city_long…
+     *
+     * @param array<string, int> $limits address, city, email
+     * @param array<string, string> $billing
+     * @param array<string, string>|null $shipping when it goes elsewhere
+     * @return list<string>
+     */
+    public static function tooLong(array $limits, string $email, array $billing, ?array $shipping): array
+    {
+        $errors = [];
+        if (isset($limits['email']) && mb_strlen($email) > $limits['email']) {
+            $errors[] = 'email_long';
+        }
+        foreach (['billing' => $billing, 'shipping' => $shipping] as $kind => $address) {
+            foreach ($address === null ? [] : ['address', 'city'] as $field) {
+                if (isset($limits[$field]) && mb_strlen((string)($address[$field] ?? '')) > $limits[$field]) {
+                    $errors[] = $kind . '_' . $field . '_long';
+                }
+            }
+        }
+        return $errors;
+    }
+
+    /**
+     * How the bank says the customer paid (Cardlink's payMethod, Viva's), as the order shows it: IRIS, or the card's brand.
+     * '' when it did not say.
+     */
+    public static function payMethod(string $said): string
+    {
+        $said = trim((string)preg_replace('/[^\p{L}\p{N} _.-]/u', '', $said));
+        if ($said === '') {
+            return '';
+        }
+        $known = ['iris' => 'IRIS', 'visa' => 'Visa', 'mastercard' => 'Mastercard', 'maestro' => 'Maestro', 'amex' => 'American Express', 'americanexpress' => 'American Express', 'diners' => 'Diners', 'discover' => 'Discover', 'paypal' => 'PayPal', 'applepay' => 'Apple Pay', 'googlepay' => 'Google Pay'];
+        $key = strtolower((string)preg_replace('/[^A-Za-z]/', '', $said));
+        return $known[$key] ?? mb_substr(mb_strtoupper(mb_substr($said, 0, 1)) . mb_substr($said, 1), 0, 20);
     }
 
     /** @return array<string, mixed>|null the order a provider's reference belongs to */
@@ -521,7 +595,7 @@ final class ShopCheckout
                 return true;
             }
             $result = $this->confirm($provider->id(), $tx, 'system');
-            if (in_array($result['outcome'], ['paid', 'already'], true)) {
+            if (in_array($result['outcome'], ['paid', 'already', 'authorized'], true)) {
                 return true;
             }
         }

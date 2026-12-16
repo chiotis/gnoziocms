@@ -167,7 +167,7 @@ final class ShopMail
         foreach ($this->totals($order, $lang) as [$label, $value]) {
             $text .= $label . ': ' . $value . "\n";
         }
-        $text .= $this->t('shop.payment', $lang, []) . ': ' . $this->t('shop.pay_' . $order['payment_method'], $lang, []) . "\n";
+        $text .= $this->t('shop.payment', $lang, []) . ': ' . $this->paidWith($order, $lang) . "\n";
         $ship = ShopAddress::lines($order['shipping'], $lang);
         if ($ship !== []) {
             $text .= "\n" . $this->t('shop.ship_to', $lang, []) . ":\n" . implode("\n", $ship) . "\n";
@@ -305,7 +305,7 @@ final class ShopMail
             $rows .= '<tr><td style="padding:4px 0;font-size:14px;' . $strong . '">' . $e($label) . '</td><td align="right" style="padding:4px 0;font-size:14px;white-space:nowrap;' . $strong . '">' . $e($value) . '</td></tr>';
         }
         $ship = ShopAddress::lines($order['shipping'], $lang);
-        $after = '<p style="margin:12px 0 0;font-size:13px;color:#4b5563">' . $e($this->t('shop.payment', $lang, [])) . ': ' . $e($this->t('shop.pay_' . $order['payment_method'], $lang, [])) . '</p>';
+        $after = '<p style="margin:12px 0 0;font-size:13px;color:#4b5563">' . $e($this->t('shop.payment', $lang, [])) . ': ' . $e($this->paidWith($order, $lang)) . '</p>';
         if ($ship !== []) {
             $after .= '<p style="margin:8px 0 0;font-size:13px;color:#4b5563"><strong>' . $e($this->t('shop.ship_to', $lang, [])) . '</strong><br>' . implode('<br>', array_map($e, $ship)) . '</p>';
         }
@@ -398,6 +398,16 @@ final class ShopMail
             $headers['Reply-To'] = $reply;
         }
         return ($this->send)($to, $subject, $text, $headers, $html);
+    }
+
+    /** How the order is paid, as its page says it: the way, then the bank's method (IRIS, a card's brand) and the installments. */
+    private function paidWith(array $order, string $lang): string
+    {
+        return implode(' · ', array_filter([
+            $this->t('shop.pay_' . $order['payment_method'], $lang, []),
+            (string)($order['pay_method'] ?? ''),
+            (int)($order['installments'] ?? 0) > 1 ? $this->t('shop.pay_in_n', $lang, ['n' => (string)$order['installments']]) : '',
+        ]));
     }
 
     private function storeName(): string

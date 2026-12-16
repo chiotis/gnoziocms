@@ -327,6 +327,56 @@ $payA2 = $cardlink->answer($sign(array_replace($answer($goA['ref'], 'CAPTURED'),
 $checkout->confirm('cardlink', $payA2, 'cardlink');
 check('another transaction for an attempt already paid is said too', str_contains(json_encode($orders->events($twice['order']['id'])), 'another successful transaction (7003)'), true);
 
+// ---- Phase 2 of the review (audit of 2026-12): field limits, AUTHORIZED on hold, how it was paid, Check connection
+$long = ['billing' => ['address' => str_repeat('Ερμού ', 9) . '1', 'city' => str_repeat('Α', 51)] + $form['billing'], 'email' => str_repeat('m', 60) . '@example.com'] + $form;
+$refused = $checkout->place($long, $cart, null, 'el');
+check('paying with Cardlink: an address, city or email longer than the bank takes is asked to be shorter', [$refused['ok'], $refused['errors']], [false, ['email_long', 'billing_address_long', 'billing_city_long']]);
+$elsewhere = ['ship_elsewhere' => '1', 'shipping' => ['address' => str_repeat('x', 51)] + $form['billing']] + $form;
+check('the shipping address too, when it goes elsewhere', $checkout->place($elsewhere, $cart, null, 'el')['errors'], ['shipping_address_long']);
+$other = $checkout->place(['payment' => 'bank_transfer'] + $long, $cart, null, 'el');
+check('another way to pay takes them as they are', array_values(array_filter($other['errors'], fn($e) => str_ends_with($e, '_long'))), []);
+check('50 letters (Greek ones too) are fine', ShopCheckout::tooLong(Cardlink::LIMITS, 'a@b.gr', ['address' => str_repeat('Ω', 50), 'city' => str_repeat('Ω', 50)], null), []);
+
+$held = $checkout->place($form, $cart, null, 'el');
+parse_str((string)parse_url($held['redirect'], PHP_URL_QUERY), $goH);
+$heldPending = $cardlink->pending($goH['ref'], $cs);
+$heldForm = $cardlink->form($heldPending['order'], $heldPending['payment'], $cs, 3);
+check('the installments chosen are kept with the attempt', $payments->byReference('cardlink', $goH['ref'])['installments'], 3);
+$auth = $cardlink->answer($sign(array_replace($answer($goH['ref'], 'AUTHORIZED'), ['payMethod' => 'mastercard', 'txId' => '8001'])), $cs);
+$r = $checkout->confirm('cardlink', $auth, 'cardlink');
+$heldOrder = $orders->get($held['order']['id']);
+check('AUTHORIZED: the order is on hold, its stock taken, the payment authorised', [$r['outcome'], $heldOrder['status'], $heldOrder['stock_held'], $payments->byReference('cardlink', $goH['ref'])['status']], ['authorized', 'on_hold', ShopCheckout::TAKEN, 'authorized']);
+check('with a note to capture it', str_contains(json_encode($orders->events($held['order']['id'])), 'capture it in the bank'), true);
+$late($held['order']['id']);
+$checkout->expire();
+check('an order on hold is not let go when its time runs out', $orders->get($held['order']['id'])['status'], 'on_hold');
+$checkout->changeStatus((int)$held['order']['id'], 'paid', 'admin');
+check('marked paid once captured: the payment is paid too, and can be refunded', [$orders->get($held['order']['id'])['status'], $payments->byReference('cardlink', $goH['ref'])['status'], $payments->paidFor($held['order']['id'])['transaction_id']], ['paid', 'paid', '8001']);
+check('the order keeps how it was paid and in how many installments', [$orders->get($held['order']['id'])['pay_method'], $orders->get($held['order']['id'])['installments']], ['Mastercard', 3]);
+
+$iris = $checkout->place($form, $cart, null, 'el');
+parse_str((string)parse_url($iris['redirect'], PHP_URL_QUERY), $goI);
+$cardlink->form($cardlink->pending($goI['ref'], $cs)['order'], $cardlink->pending($goI['ref'], $cs)['payment'], $cs, 0);
+$checkout->confirm('cardlink', $cardlink->answer($sign(array_replace($answer($goI['ref'], 'CAPTURED'), ['payMethod' => 'IRIS'])), $cs), 'cardlink');
+check('paid with IRIS: the order says so, without installments', [$orders->get($iris['order']['id'])['status'], $orders->get($iris['order']['id'])['pay_method'], $orders->get($iris['order']['id'])['installments']], ['paid', 'IRIS', 0]);
+check('the bank\'s names for how it was paid', [ShopCheckout::payMethod('visa'), ShopCheckout::payMethod('IRIS'), ShopCheckout::payMethod('amex'), ShopCheckout::payMethod(''), ShopCheckout::payMethod('<b>x</b>')], ['Visa', 'IRIS', 'American Express', '', 'Bxb']);
+
+$lateAuth = $checkout->place($form, $cart, null, 'el');
+parse_str((string)parse_url($lateAuth['redirect'], PHP_URL_QUERY), $goL);
+$late($lateAuth['order']['id']);
+$fake['next'] = fn(string $body): array => $xmlAnswer('<StatusResponse>' . $tx2($goL['ref'], 'PAYMENT', 'AUTHORIZED', '8101') . '</StatusResponse>');
+$checkout->expire();
+check('no answer came, and the bank says authorised: on hold, not let go', [$orders->get($lateAuth['order']['id'])['status'], $payments->byReference('cardlink', $goL['ref'])['status']], ['on_hold', 'authorized']);
+$checkout->changeStatus((int)$lateAuth['order']['id'], 'cancelled', 'system', 'Test over.');
+
+$fake['next'] = fn(string $body): array => $xmlAnswer('<ErrorMessage><ErrorCode>9</ErrorCode><Description>System is under maintenance</Description></ErrorMessage>');
+$maint = $cardlink->check($cs);
+check('Check connection: maintenance is not a pass, and says what the bank said', [$maint['ok'], str_contains($maint['message'], 'maintenance')], [false, true]);
+$fake['next'] = fn(string $body): array => $xmlAnswer('<StatusResponse></StatusResponse>');
+check('nor an answer with nothing in it', $cardlink->check($cs)['ok'], false);
+$fake['next'] = fn(string $body): array => $xmlAnswer('<ErrorMessage><ErrorCode>1</ErrorCode><Description>Order not found</Description></ErrorMessage>', Cardlink::digest('x', 'other'));
+check('nor "no such order" signed with another secret', $cardlink->check($cs)['ok'], false);
+
 // ---- reading answers, Check connection
 check('an answer read: the response\'s fields, TransactionDetails on its own', Cardlink::parse('<VPOS xmlns="http://www.modirum.com/schemas/vposxmlapi41"><Message><StatusResponse><TransactionDetails><Status>CAPTURED</Status></TransactionDetails><TransactionDetails><Status>REFUNDED</Status></TransactionDetails></StatusResponse></Message></VPOS>'), ['Transactions' => [['Status' => 'CAPTURED'], ['Status' => 'REFUNDED']], 'TransactionDetails' => ['Status' => 'CAPTURED']]);
 check('not XML', Cardlink::parse('<html>'), null);
