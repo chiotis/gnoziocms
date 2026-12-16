@@ -195,6 +195,10 @@ final class ShopAdmin
         $result = $payment['provider'] === Payments\Cardlink::ID
             ? $this->shop->cardlink()->refund($settings, $payment, $cents)
             : $this->shop->viva()->refund($settings, (string)$payment['transaction_id'], $cents);
+        if (!$result['ok'] && !empty($result['unknown'])) {
+            $this->shop->orders()->addEvent((int)$order['id'], 'payment', 'Attention: a refund of ' . ShopMoney::plain($cents) . ' EUR was asked for, and its outcome is not known. ' . $result['error'], $actor);
+            return ['ok' => false, 'message' => 'The refund\'s outcome is not known: ' . $result['error']];
+        }
         if (!$result['ok']) {
             $this->shop->orders()->addEvent((int)$order['id'], 'payment', 'A refund of ' . ShopMoney::plain($cents) . ' EUR was refused: ' . $result['error'], $actor);
             return ['ok' => false, 'message' => $name . ' did not make the refund: ' . $result['error']];

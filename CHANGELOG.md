@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.1.354 — 2026-12-16 — Cardlink: payment confirmations, lookups and refunds checked strictly
+From a review of the Eurobank (Worldline) integration. The payment request was already right; what the shop believes afterwards is now checked as strictly as the spec allows.
+- **Answers from the bank** (`/_shop/pay/cardlink/confirm` and `/cancel`) are believed only in the exact form of Cardlink's response: only its fields, each once, in the spec's order, with version 2, the merchant, the order id, a status the bank sends, the amount, EUR, and `paymentTotal` for a payment. The digest covers the values and not the names, so before this the signed form the shop sends to the bank could be posted back with its fields renamed (a value the customer typed, such as the address, as the status) and mark an unpaid order paid. The payment method (card or IRIS) is noted with the payment.
+- **An answer that is not believed** now gets a plain page (400) that names no order and links to none. Before, it sent the visitor to the order's private page with its key. The order still notes the answer it ignored.
+- **The status lookup** (an order whose customer never came back) reads every transaction the bank lists, refuses an answer about another order id or without EUR, and does not count an order as paid when the bank also lists money given back. Two payments listed under one order id are noted on the order.
+- **Refunds** count as done only with an answer signed with the shared secret and for the order's id. An answer that never came (a timeout) or cannot be believed is reported as "outcome not known: look in the bank's back office", and no void is sent after it. Before, a timeout on a full refund on the day of the payment sent a void at once.
+- **Paid twice:** when a second attempt of the same order is also paid (two tabs, Pay now after a late answer), or another transaction comes for a payment already paid, the order's history says so and the order screen shows a red line under Payments: refund the extra payment.
+- Tests: `shop-cardlink` (unit), `shop_cardlink` (HTTP).
+
 ## 0.1.353 — 2026-12-02 — Theme › Enhancements moves under Theme options
 - **Theme > Enhancements** is now listed under the **Theme options** group, after Social profiles, instead of in a group of its own. Nothing else changes.
 - Tests: `theme_page` (HTTP).

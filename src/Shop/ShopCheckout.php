@@ -426,9 +426,23 @@ final class ShopCheckout
             return ['outcome' => 'mismatch', 'order' => $order, 'message' => ''];
         }
         if (!$this->payments->markPaid((int)$payment['id'], $tx['transaction_id'], 'Status ' . $tx['status'] . (($tx['installments'] ?? 0) > 1 ? ', ' . $tx['installments'] . ' installments' : ''))) {
+            $known = (string)($this->payments->byReference($providerId, $tx['reference'])['transaction_id'] ?? '');
+            if ($tx['transaction_id'] !== '' && $known !== '' && $tx['transaction_id'] !== $known) {
+                // The same attempt paid by another transaction: money taken twice (audit of 2026-12).
+                $this->orders->addEvent($id, 'payment', 'Attention: another successful transaction (' . mb_substr($tx['transaction_id'], 0, 40) . ') came for a payment already paid by ' . $known . '. Check the bank\'s back office and refund one of them.', $actor);
+            }
             return ['outcome' => 'already', 'order' => $order, 'message' => ''];
         }
-        $this->orders->addEvent($id, 'payment', 'Paid with ' . $providerId . ': ' . ShopMoney::plain($tx['amount_cents']) . ' EUR, transaction ' . $tx['transaction_id'] . (($tx['installments'] ?? 0) > 1 ? ', in ' . $tx['installments'] . ' installments' : '') . '.', $actor);
+        $this->orders->addEvent($id, 'payment', 'Paid with ' . $providerId . ': ' . ShopMoney::plain($tx['amount_cents']) . ' EUR, transaction ' . $tx['transaction_id'] . (($tx['installments'] ?? 0) > 1 ? ', in ' . $tx['installments'] . ' installments' : '') . (($tx['pay_method'] ?? '') !== '' ? ', ' . $tx['pay_method'] : '') . '.', $actor);
+        if (($tx['note'] ?? '') !== '') {
+            $this->orders->addEvent($id, 'payment', 'Attention: ' . $tx['note'], $actor);
+        }
+        $others = array_filter($this->payments->forOrder($id), static fn(array $p): bool => $p['status'] === ShopPayments::PAID && (int)$p['id'] !== (int)$payment['id']);
+        if ($others !== []) {
+            // A second attempt paid too (two tabs, Pay now after a payment whose answer was late): the order is paid once, the
+            // money was taken more than once, and whoever runs the shop must give the rest back.
+            $this->orders->addEvent($id, 'payment', 'Attention: this order is now paid ' . (count($others) + 1) . ' times (transactions ' . implode(', ', array_map(static fn(array $p): string => (string)$p['transaction_id'], $others)) . ' and ' . $tx['transaction_id'] . '). Refund the extra payment in the bank\'s back office.', $actor);
+        }
         if ($order['status'] === 'pending_payment') {
             $this->changeStatus($id, 'paid', $actor);
             return ['outcome' => 'paid', 'order' => $this->orders->get($id), 'message' => ''];

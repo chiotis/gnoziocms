@@ -2,15 +2,21 @@
 {#
   The step before the bank's card page (Cardlink, docs/plans/shop-plan.md, section 5). Where the amount allows installments the
   customer picks how many; then the signed form goes to the bank on its own (shop.js), with a button for when scripts are off.
+  `unconfirmed`: an answer from the bank that could not be believed; the page names no order and links to none.
 #}
 {% block content %}
   <section class="shop-page">
     <div class="site-wrap shop-narrow">
       <header class="shop-head">
         <h1>{{ t('shop.pay_card', 'Pay by card') }}</h1>
-        <p class="shop-muted">{{ t('shop.order', 'Order') }} {{ order.number }} · {{ order.total }}</p>
+        {% if order %}<p class="shop-muted">{{ t('shop.order', 'Order') }} {{ order.number }} · {{ order.total }}</p>{% endif %}
       </header>
-      {% if bank %}
+      {% if unconfirmed|default(false) %}
+        <div class="shop-box">
+          <p>{{ t('shop.pay_unconfirmed', 'We could not confirm this payment. If you paid, the shop will confirm it and email you; you can also find the order in the email you received when you placed it.') }}</p>
+        </div>
+        <p class="shop-muted"><a href="{{ back_url }}">{{ t('shop.pay_home', 'Back to the shop') }}</a></p>
+      {% elseif bank %}
         <form class="shop-box" method="post" action="{{ bank.action }}" data-shop-autosubmit>
           {% for name, value in bank.fields %}<input type="hidden" name="{{ name }}" value="{{ value }}">{% endfor %}
           <p>{{ t('shop.pay_to_bank', 'Taking you to the bank\'s secure page…') }}</p>
@@ -28,7 +34,7 @@
           <button class="btn btn-primary" type="submit">{{ t('shop.pay_continue', 'Continue to the bank') }} · {{ order.total }}</button>
         </form>
       {% endif %}
-      <p class="shop-muted"><a href="{{ back_url }}">{{ t('shop.pay_back', 'Back to the order') }}</a></p>
+      {% if not unconfirmed|default(false) %}<p class="shop-muted"><a href="{{ back_url }}">{{ t('shop.pay_back', 'Back to the order') }}</a></p>{% endif %}
     </div>
   </section>
 {% endblock %}

@@ -110,7 +110,7 @@ final class ShopFront
             $rest === '_shop/pay/viva/webhook' => $this->vivaWebhook($post),
             $rest === '_shop/pay/viva/success', $rest === '_shop/pay/viva/failure' => $this->vivaReturn($segments[3]),
             $rest === '_shop/pay/cardlink/go' => $this->cardlinkGo($post),
-            ($rest === '_shop/pay/cardlink/confirm' || $rest === '_shop/pay/cardlink/cancel') && $post => $this->cardlinkReturn(),
+            ($rest === '_shop/pay/cardlink/confirm' || $rest === '_shop/pay/cardlink/cancel') && $post => $this->cardlinkReturn($lang),
             $segments[0] === '_shop' && ($segments[1] ?? '') === 'download' && isset($segments[2]) && count($segments) === 3 => $this->download($segments[2], $lang, $method === 'HEAD'),
             $segments[0] === 'account' => $this->account(array_slice($segments, 1), $lang, $post),
             default => ($this->notFound)(),
@@ -535,10 +535,12 @@ final class ShopFront
     }
 
     /**
-     * Where Cardlink posts the result (confirm or cancel, the same either way): believed only when its digest, made with the
-     * shared secret, is right and it is for this merchant. The customer lands on the order's page.
+     * Where Cardlink posts the result (confirm or cancel, the same either way): believed only when it has the form of the bank's
+     * answer, its digest, made with the shared secret, is right and it is for this merchant. Then the customer lands on the
+     * order's page. Anything else gets the same plain page, whatever order it names (audit of 2026-12): the order's address, with
+     * its key, goes only to whoever brings a real answer. The order notes what was ignored, for whoever runs the shop.
      */
-    private function cardlinkReturn(): void
+    private function cardlinkReturn(string $lang): void
     {
         $settings = $this->providerSettings(Payments\Cardlink::ID);
         if ($this->cardlink === null) {
@@ -546,14 +548,14 @@ final class ShopFront
             return;
         }
         $tx = $this->cardlink->answer($_POST, $settings);
-        $order = $this->checkout->orderOfPayment(Payments\Cardlink::ID, (string)$tx['reference']);
-        if ($order === null) {
-            ($this->notFound)();
-            return;
-        }
-        if (!$tx['ok']) {
-            $this->orders->addEvent((int)$order['id'], 'payment', 'An answer from the bank was ignored: ' . $tx['error'], 'cardlink');
-            $this->go($this->orderPath($order) . '&pay=pending');
+        $order = $tx['reference'] !== '' && preg_match('/^[A-Za-z0-9]{1,50}$/', (string)$tx['reference']) === 1
+            ? $this->checkout->orderOfPayment(Payments\Cardlink::ID, (string)$tx['reference'])
+            : null;
+        if (!$tx['ok'] || $order === null) {
+            if ($order !== null) {
+                $this->orders->addEvent((int)$order['id'], 'payment', 'An answer from the bank was ignored: ' . $tx['error'], 'cardlink');
+            }
+            $this->unconfirmed($lang);
             return;
         }
         $result = $this->checkout->confirm(Payments\Cardlink::ID, $tx, 'cardlink');
@@ -569,6 +571,21 @@ final class ShopFront
             default => 'failed',
         };
         $this->go($this->orderPath($result['order'] ?? $order) . '&pay=' . $state);
+    }
+
+    /** The plain page for a payment answer that is not believed: no order in it, nor a way to one. */
+    private function unconfirmed(string $lang): void
+    {
+        http_response_code(400);
+        ($this->render)('templates/shop/pay.twig', $lang, [
+            'document_title' => ($this->t)('shop.pay_card', $lang),
+            'unconfirmed' => true,
+            'order' => null,
+            'bank' => null,
+            'installments' => [],
+            'choose_url' => '',
+            'back_url' => '/' . ($this->prefixFor)($lang),
+        ]);
     }
 
     /** @return array<string, mixed> */
