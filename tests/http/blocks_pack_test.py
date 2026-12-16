@@ -283,5 +283,24 @@ check('one track is a single player; without tracks there is no player', 'audio-
 st, _, picked = root.get('/admin/media-picker?kind=audio')
 check('the media picker answers for sound files', st == 200 and '"items"' in picked, (st, picked[:200]))
 
+# ---- PDF: the browser's own viewer, put in by the script; a bar with Open and Download; a picture and buttons for phones
+pd = defs['pdf']
+pfile = next(f for f in pd['fields'] if f['key'] == 'file')
+check('PDF is a Media block whose file field offers PDFs from the library', pd['category'] == 'Media' and pfile['type'] == 'file' and pfile.get('kind') == 'pdf' and sorted(pd['design_fields']) == ['download', 'height', 'toolbar'], pfile)
+st, _, html = page('pdf-one', {'type': 'pdf', 'heading': 'Our menu', 'file': '/uploads/media/the_summer-menu.pdf#page=9', 'page': 3, 'cover': '/uploads/a.png'})
+p = section(html, 'pdf')
+check('the viewer opens the file at the page chosen, fitted to its width, for the script to put in', st == 200 and 'data-pdf data-src="/uploads/media/the_summer-menu.pdf#page=3&amp;navpanes=0&amp;view=FitH"' in p, re.findall(r'<figure[^>]*>', p)[:1])
+check('without the script the viewer is in the page, named for screen readers', re.search(r'<noscript><iframe class="pdf-embed" src="/uploads/media/the_summer-menu.pdf#page=3&amp;navpanes=0&amp;view=FitH" title="the summer menu" loading="lazy"></iframe></noscript>', p) is not None, p[:600])
+check('the bar names the file after its name and opens it in a new tab and downloads it, without the viewer\'s settings', 'class="pdf-title">the summer menu<' in p and 'href="/uploads/media/the_summer-menu.pdf" target="_blank" rel="noopener"' in p and 'href="/uploads/media/the_summer-menu.pdf" download' in p, p[:900])
+check('phones that cannot show it get the picture and the buttons, hidden until the script says so', 'data-pdf-fallback hidden' in p and 'a.png' in p and 'btn btn-primary' in p)
+check('the script of the block is loaded', re.search(r'_blocks/[0-9a-f]+\.js\?b=[^"]*pdf', html) is not None)
+st, _, html = page('pdf-plain', {'type': 'pdf', 'variant': 'plain', 'title': 'Annual report', 'file': 'https://example.org/report.pdf', 'toolbar': False, 'download': False, 'height': 'page'})
+p = section(html, 'pdf')
+check('viewer only: no bar, no download, the toolbar hidden, a whole page high', 'pdf-bar' not in p and 'is-plain' in p and 'pdf-h-page' in p and ' download' not in p and 'toolbar=0' in p and 'title="Annual report"' in p, p[:600])
+st, _, html = page('pdf-none', {'type': 'pdf', 'heading': 'Nothing', 'file': '/uploads/media/song.mp3'}, {'type': 'pdf', 'file': 'javascript:alert(1)//.pdf'})
+check('a file that is not a PDF, or an unsafe address, shows no viewer', 'data-pdf' not in html and 'javascript:' not in html)
+st, _, picked = root.get('/admin/media-picker?kind=pdf')
+check('the media picker answers for PDFs', st == 200 and '"items"' in picked, (st, picked[:200]))
+
 print('\nALL PASSED' if not fails else '\n%d FAILED: %s' % (len(fails), fails))
 sys.exit(1 if fails else 0)

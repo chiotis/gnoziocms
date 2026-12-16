@@ -223,15 +223,19 @@ final class MediaAdmin
     /**
      * A page of pictures for the image picker.
      *
-     * @param array<string, mixed> $get kind (image, video, audio, track or all), tag, q, page, per_page
+     * @param array<string, mixed> $get kind (image, video, audio, pdf, track or all), tag, q, page, per_page
      * @return array{items: array<int, array<string, mixed>>, total: int, page: int, pages: int, per_page: int, tags: string[]}
      */
     public function picker(array $get): array
     {
         $asked = (string)($get['kind'] ?? 'image');
-        $kind = in_array($asked, ['all', 'video', 'track', 'audio'], true) ? $asked : 'image';
+        $kind = in_array($asked, ['all', 'video', 'track', 'audio', 'pdf'], true) ? $asked : 'image';
         $perPage = max(6, min(48, (int)($get['per_page'] ?? 24)));
-        $all = $this->media->list(['type' => $kind, 'tag' => $this->media->sanitizeTag((string)($get['tag'] ?? '')), 'q' => trim((string)($get['q'] ?? ''))]);
+        // PDFs are documents of the library whose file is a PDF.
+        $all = $this->media->list(['type' => $kind === 'pdf' ? 'document' : $kind, 'tag' => $this->media->sanitizeTag((string)($get['tag'] ?? '')), 'q' => trim((string)($get['q'] ?? ''))]);
+        if ($kind === 'pdf') {
+            $all = array_values(array_filter($all, static fn(array $item): bool => self::isPdf($item)));
+        }
         $total = count($all);
         $pages = max(1, (int)ceil($total / $perPage));
         $page = max(1, min($pages, (int)($get['page'] ?? 1)));
@@ -249,6 +253,12 @@ final class MediaAdmin
         return ['items' => $items, 'total' => $total, 'page' => $page, 'pages' => $pages, 'per_page' => $perPage, 'tags' => $this->media->availableTags()];
     }
 
+    /** Whether an item of the media library is a PDF (by its extension or its type). @param array<string, mixed> $item */
+    private static function isPdf(array $item): bool
+    {
+        return strtolower((string)($item['extension'] ?? '')) === 'pdf' || strtolower((string)($item['mime_type'] ?? '')) === 'application/pdf';
+    }
+
     /**
      * Files uploaded from the picker's dialog: each is put in the media library, as the Media screen does, and given back in the
      * picker's own shape so the dialog can choose it at once. A file of another kind than the dialog asks for (a PDF in an image
@@ -258,7 +268,7 @@ final class MediaAdmin
      */
     public function pickerUpload(mixed $rawUpload, string $kind, string $by): array
     {
-        $kind = in_array($kind, ['all', 'video', 'track', 'audio'], true) ? $kind : 'image';
+        $kind = in_array($kind, ['all', 'video', 'track', 'audio', 'pdf'], true) ? $kind : 'image';
         $items = [];
         $problems = [];
         foreach ($this->media->normalizeUploads($rawUpload) as $upload) {
@@ -285,8 +295,8 @@ final class MediaAdmin
                     'kind' => (string)($item['kind'] ?? ''),
                 ]);
                 $itemKind = (string)($item['kind'] ?? '');
-                if ($kind !== 'all' && $itemKind !== $kind) {
-                    $problems[] = $name . ' is in the media library, but it is not ' . ($kind === 'image' ? 'an image' : 'a ' . ($kind === 'track' ? 'route file' : ($kind === 'audio' ? 'sound file' : $kind))) . '.';
+                if ($kind !== 'all' && ($kind === 'pdf' ? !self::isPdf($item) : $itemKind !== $kind)) {
+                    $problems[] = $name . ' is in the media library, but it is not ' . ($kind === 'image' ? 'an image' : 'a ' . ($kind === 'track' ? 'route file' : ($kind === 'audio' ? 'sound file' : ($kind === 'pdf' ? 'PDF' : $kind)))) . '.';
                     continue;
                 }
                 $items[] = [
