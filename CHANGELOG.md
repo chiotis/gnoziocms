@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.356 — 2026-12-16 — New block: PDF
+- **New block: PDF** (Media). Shows a PDF on the page in the browser's own viewer: a menu, a brochure, a report. Pick the file from the Library, whose picker now offers only PDFs for it. *Viewer with a bar* names the file (its name when no title is given) with its size and has **Open** (a new tab) and **Download**; *Viewer only* is the viewer alone. It can open at a chosen page; in the Design tab the height (60% or 85% of the screen, or a whole A4 page), the browser's PDF toolbar and *Offer the file for download*. Phones that cannot show a PDF on a page (most Android phones) get the *Picture for phones* with Open and Download buttons instead. A file that is not a PDF leaves the block empty. A PDF on another site shows only if that site allows it.
+- Tests: `blocks_pack` (HTTP).
+
 ## 0.1.355 — 2026-12-16 — Cardlink: field limits, authorised payments on hold, IRIS and installments on the order
 The second part of the Eurobank (Worldline) review: the shop now follows the rest of Cardlink's protocol.
 - **Field limits:** paying with Cardlink, the checkout asks for a street and a city of at most 50 characters and an email of at most 64, the acquirers' limits, and marks the field that is too long. Before, they were cut off silently on the way to the bank. Other ways to pay are unchanged.
