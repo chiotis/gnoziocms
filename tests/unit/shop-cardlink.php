@@ -127,6 +127,33 @@ check('a loyalty bonus with a wrong digest of its own is not', $cardlink->answer
 $bonus['xlsbonusdigest'] = base64_encode(hash('sha256', '1.007OK' . 'Cardlink1', true));
 check('one with the right one is', $cardlink->answer($bonus, $cs)['ok'], true);
 
+// ---- only the bank's answer is an answer (audit of 2026-12): names and order count, not only the digest
+$forms = $cardlink->form($pending['order'], $pending['payment'], $cs, 0)['fields'];
+check('the form sent to the bank, posted back, is not an answer', $cardlink->answer($forms, $cs)['ok'], false);
+$crafty = $checkout->place(['billing' => ['address' => 'CAPTURED'] + $form['billing']] + $form, $cart, null, 'el');
+parse_str((string)parse_url($crafty['redirect'], PHP_URL_QUERY), $goC);
+$craftyPending = $cardlink->pending($goC['ref'], $cs);
+$renamed = [];
+foreach ($cardlink->form($craftyPending['order'], $craftyPending['payment'], $cs, 0)['fields'] as $k => $v) {
+    $renamed[$k === 'billAddress' ? 'status' : $k] = $v;
+}
+$forged = $cardlink->answer($renamed, $cs);
+check('nor that form with its fields renamed so that a value the customer wrote is the status (the digest is still right)', [$forged['ok'], $checkout->confirm('cardlink', $forged, 'cardlink')['outcome'], $orders->get($crafty['order']['id'])['status']], [false, 'error', 'pending_payment']);
+$checkout->changeStatus((int)$crafty['order']['id'], 'cancelled', 'system', 'Test over.');
+$good = $answer($go['ref'], 'CAPTURED');
+$without = static function (array $fields, string ...$names): array { foreach ($names as $n) { unset($fields[$n]); } return $fields; };
+check('a field the bank does not send is refused, signed or not', $cardlink->answer($sign(['version' => '2', 'mid' => '0022000230', 'lang' => 'el'] + $good), $cs)['ok'], false);
+check('as is one with no currency', $cardlink->answer($sign($without($good, 'currency')), $cs)['ok'], false);
+check('or another currency', $cardlink->answer($sign(array_replace($good, ['currency' => 'USD'])), $cs)['error'], 'The answer is not in euros.');
+check('or a status the bank does not send', $cardlink->answer($sign(array_replace($good, ['status' => 'PAID'])), $cs)['ok'], false);
+check('or a payment without paymentTotal', $cardlink->answer($sign($without($good, 'paymentTotal')), $cs)['ok'], false);
+check('or a cancel is fine without it', $cardlink->answer($sign($without($answer($go['ref'], 'CANCELED'), 'paymentTotal')), $cs)['ok'], true);
+check('or with a version other than 2', $cardlink->answer($sign(array_replace($good, ['version' => '1'])), $cs)['ok'], false);
+check('or a field that is not text', $cardlink->answer(array_replace($sign($good), ['mid' => ['0022000230']]), $cs)['ok'], false);
+check('or one too long', $cardlink->answer($sign(array_replace($good, ['message' => str_repeat('x', 600)])), $cs)['ok'], false);
+check('extData and the bank\'s own fields in their places are fine', $cardlink->answer($sign(array_slice($good, 0, 11) + ['sequence' => '1', 'paymentRef' => '123456', 'extData' => 'a=1&b=2']), $cs)['ok'], true);
+check('the payment method is kept (IRIS)', $cardlink->answer($sign(array_replace($good, ['payMethod' => 'IRIS'])), $cs)['pay_method'], 'IRIS');
+
 $wrongAmount = $cardlink->answer($sign($answer($go['ref'], 'CAPTURED', '1.00')), $cs);
 check('a signed answer for another amount does not pay the order', [$checkout->confirm('cardlink', $wrongAmount, 'cardlink')['outcome'], $orders->get($order['id'])['status']], ['mismatch', 'pending_payment']);
 $result = $checkout->confirm('cardlink', $tx, 'cardlink');
@@ -209,6 +236,28 @@ $r = $lookup('R1');
 check('an answer for another merchant is refused', [$r['ok'], str_contains($r['error'], 'another merchant')], [false, true]);
 $fake['next'] = fn(string $body): array => $xmlAnswer($captured('R1', '<Mid>0022000230</Mid>'));
 check('the right merchant is fine', $lookup('R1')['paid'], true);
+
+// ---- the lookup reads every transaction of the order id, and only of it (audit of 2026-12)
+$tx2 = static fn(string $ref, string $type, string $status, string $txid, string $amount = '124.00', string $currency = '<Currency>EUR</Currency>'): string => '<TransactionDetails><OrderId>' . $ref . '</OrderId><OrderAmount>' . $amount . '</OrderAmount>' . $currency . '<Status>' . $status . '</Status><TxId>' . $txid . '</TxId><TxType>' . $type . '</TxType></TransactionDetails>';
+$fake['next'] = fn(string $body): array => $xmlAnswer($captured('OTHER1'));
+$r = $lookup('R1');
+check('a signed CAPTURED for another order id pays nothing', [$r['ok'], $r['paid'], str_contains($r['error'], 'another order')], [false, false, true]);
+$fake['next'] = fn(string $body): array => $xmlAnswer('<StatusResponse>' . $tx2('R1', 'PAYMENT', 'CAPTURED', '1') . $tx2('OTHER1', 'PAYMENT', 'CAPTURED', '2') . '</StatusResponse>');
+check('nor when another order is among the transactions', $lookup('R1')['ok'], false);
+$fake['next'] = fn(string $body): array => $xmlAnswer('<StatusResponse>' . $tx2('R1', 'PAYMENT', 'CAPTURED', '1', '124.00', '') . '</StatusResponse>');
+check('a CAPTURED without its currency is not believed', [$lookup('R1')['ok'], $lookup('R1')['paid']], [false, false]);
+$fake['next'] = fn(string $body): array => $xmlAnswer('<StatusResponse>' . $tx2('R1', 'PAYMENT', 'CAPTURED', '1') . $tx2('R1', 'REFUND', 'CAPTURED', '2', '124.00') . '</StatusResponse>');
+$r = $lookup('R1');
+check('paid, then given back: not believed paid, the shop is told to look', [$r['ok'], $r['paid'], str_contains($r['error'], 'given back')], [false, false, true]);
+$fake['next'] = fn(string $body): array => $xmlAnswer('<StatusResponse>' . $tx2('R1', 'PAYMENT', 'AUTHORIZED', '1') . $tx2('R1', 'CAPTURE', 'CAPTURED', '2') . '</StatusResponse>');
+$r = $lookup('R1');
+check('authorised, then captured: paid, by the capture', [$r['ok'], $r['paid'], $r['transaction_id'], $r['note']], [true, true, '2', '']);
+$fake['next'] = fn(string $body): array => $xmlAnswer('<StatusResponse>' . $tx2('R1', 'PAYMENT', 'CAPTURED', '1') . $tx2('R1', 'PAYMENT', 'CAPTURED', '2') . '</StatusResponse>');
+$r = $lookup('R1');
+check('two payments for one order id: paid, with a note to look', [$r['ok'], $r['paid'], str_contains($r['note'], '2 payments')], [true, true, true]);
+$fake['next'] = fn(string $body): array => $xmlAnswer('<StatusResponse>' . $tx2('R1', 'PAYMENT', 'REFUSED', '1') . $tx2('R1', 'PAYMENT', 'ERROR', '2') . '</StatusResponse>');
+$r = $lookup('R1');
+check('every attempt refused: failed', [$r['ok'], $r['paid'], $r['failed']], [true, false, true]);
 $raw = '<VPOS xmlns="http://www.modirum.com/schemas/vposxmlapi41"><Message messageId="M2"><StatusResponse/></Message><Digest>' . Cardlink::digest('<Message messageId="M2"><StatusResponse/></Message>', 'k') . '</Digest></VPOS>';
 check('a digest over the Message as it came is accepted too', Cardlink::signedAnswer($raw, 'k'), true);
 $doc = new DOMDocument(); $doc->loadXML('<VPOS xmlns="http://www.modirum.com/schemas/vposxmlapi41"><Message messageId="M3"><StatusResponse/></Message></VPOS>');
@@ -222,10 +271,10 @@ $paid = $payments->paidFor($order['id']);
 $sent = '';
 $fake['next'] = function (string $body) use (&$sent, $xmlAnswer): array {
     $sent = $body;
-    return $xmlAnswer('<RefundResponse><OrderId>x</OrderId><OrderAmount>20.00</OrderAmount><Status>CAPTURED</Status><TxId>91000124</TxId></RefundResponse>');
+    return $xmlAnswer('<RefundResponse><OrderId>' . (preg_match('#<OrderId>([^<]+)#', $body, $o) ? $o[1] : '') . '</OrderId><OrderAmount>20.00</OrderAmount><Status>CAPTURED</Status><TxId>91000124</TxId></RefundResponse>');
 };
 $refund = $cardlink->refund($cs, $paid, 2000);
-check('a part refunded with a RefundRequest', [$refund, str_contains($sent, '<RefundRequest><Authentication><Mid>0022000230</Mid></Authentication><OrderInfo><OrderId>' . $paid['reference'] . '</OrderId><OrderAmount>20.00</OrderAmount><Currency>EUR</Currency></OrderInfo></RefundRequest>')], [['ok' => true, 'error' => '', 'transaction_id' => '91000124'], true]);
+check('a part refunded with a RefundRequest', [$refund, str_contains($sent, '<RefundRequest><Authentication><Mid>0022000230</Mid></Authentication><OrderInfo><OrderId>' . $paid['reference'] . '</OrderId><OrderAmount>20.00</OrderAmount><Currency>EUR</Currency></OrderInfo></RefundRequest>')], [['ok' => true, 'error' => '', 'transaction_id' => '91000124', 'unknown' => false], true]);
 preg_match('#<Message ([^>]*)>(.*)</Message><Digest>([^<]+)</Digest>#s', $sent, $m);
 check('the message\'s digest: over the Message element with its namespaces, then the secret', $m[3], base64_encode(hash('sha256', '<Message xmlns="http://www.modirum.com/schemas/vposxmlapi41" xmlns:ns2="http://www.w3.org/2000/09/xmldsig#" ' . $m[1] . '>' . $m[2] . '</Message>' . 'Cardlink1', true)));
 $kinds = [];
@@ -241,8 +290,45 @@ $kinds = [];
 $part = $cardlink->refund($cs, $paid, 1000);
 check('a part on that day is not voided: the refusal is said', [$part['ok'], $kinds, str_contains($part['error'], 'not settled')], [false, ['RefundRequest'], true]);
 
+// ---- a refund is believed only from a signed answer for this order id; a lost one is not followed by a void (audit of 2026-12)
+$kinds = [];
+$fake['next'] = function (string $body) use (&$kinds, $xmlAnswer, $paid): array {
+    preg_match('#<(\w+Request)>#', $body, $k);
+    $kinds[] = $k[1];
+    return $xmlAnswer('<RefundResponse><OrderId>' . $paid['reference'] . '</OrderId><Status>CAPTURED</Status><TxId>91000126</TxId></RefundResponse>', Cardlink::digest('forged', 'guess'));
+};
+$r = $cardlink->refund($cs, $paid, 1000);
+check('a refund answer with a wrong digest is not a refund: its outcome is unknown', [$r['ok'], $r['unknown'], $kinds], [false, true, ['RefundRequest']]);
+$fake['next'] = fn(string $body): array => $xmlAnswer('<RefundResponse><OrderId>' . $paid['reference'] . '</OrderId><Status>CAPTURED</Status></RefundResponse>', '');
+check('nor one with no digest', [$cardlink->refund($cs, $paid, 1000)['ok'], $cardlink->refund($cs, $paid, 1000)['unknown']], [false, true]);
+$fake['next'] = fn(string $body): array => $xmlAnswer('<RefundResponse><OrderId>SOMEOTHER</OrderId><Status>CAPTURED</Status></RefundResponse>');
+check('nor a signed one about another order', [$cardlink->refund($cs, $paid, 1000)['ok'], $cardlink->refund($cs, $paid, 1000)['unknown']], [false, true]);
+$kinds = [];
+$fake['next'] = function (string $body) use (&$kinds): array {
+    preg_match('#<(\w+Request)>#', $body, $k);
+    $kinds[] = $k[1];
+    return ['status' => 0, 'body' => '', 'error' => 'Operation timed out'];
+};
+$r = $cardlink->refund($cs, $paid, 12400);
+check('all of it on the day, and the refund times out: no void after it, the outcome is unknown', [$r['ok'], $r['unknown'], $kinds, str_contains($r['error'], 'back office')], [false, true, ['RefundRequest'], true]);
+
+// ---- two attempts of one order both paid: said on the order (audit of 2026-12)
+$twice = $checkout->place($form, $cart, null, 'el');
+parse_str((string)parse_url($twice['redirect'], PHP_URL_QUERY), $goA);
+$again2 = $checkout->payAgain($orders->get($twice['order']['id']));
+parse_str((string)parse_url($again2['redirect'], PHP_URL_QUERY), $goB);
+$payA = $cardlink->answer($sign(array_replace($answer($goA['ref'], 'CAPTURED'), ['txId' => '7001'])), $cs);
+$payB = $cardlink->answer($sign(array_replace($answer($goB['ref'], 'CAPTURED'), ['txId' => '7002'])), $cs);
+$first = $checkout->confirm('cardlink', $payA, 'cardlink');
+$second2 = $checkout->confirm('cardlink', $payB, 'cardlink');
+$said = json_encode($orders->events($twice['order']['id']), JSON_UNESCAPED_UNICODE);
+check('the second paid attempt: the order stays paid once, and is marked paid twice', [$first['outcome'], $second2['outcome'], $orders->get($twice['order']['id'])['status'], str_contains($said, 'paid 2 times'), str_contains($said, '7001')], ['paid', 'already', 'paid', true, true]);
+$payA2 = $cardlink->answer($sign(array_replace($answer($goA['ref'], 'CAPTURED'), ['txId' => '7003'])), $cs);
+$checkout->confirm('cardlink', $payA2, 'cardlink');
+check('another transaction for an attempt already paid is said too', str_contains(json_encode($orders->events($twice['order']['id'])), 'another successful transaction (7003)'), true);
+
 // ---- reading answers, Check connection
-check('an answer read: the response\'s fields, TransactionDetails on its own', Cardlink::parse('<VPOS xmlns="http://www.modirum.com/schemas/vposxmlapi41"><Message><StatusResponse><TransactionDetails><Status>CAPTURED</Status></TransactionDetails></StatusResponse></Message></VPOS>'), ['TransactionDetails' => ['Status' => 'CAPTURED']]);
+check('an answer read: the response\'s fields, TransactionDetails on its own', Cardlink::parse('<VPOS xmlns="http://www.modirum.com/schemas/vposxmlapi41"><Message><StatusResponse><TransactionDetails><Status>CAPTURED</Status></TransactionDetails><TransactionDetails><Status>REFUNDED</Status></TransactionDetails></StatusResponse></Message></VPOS>'), ['Transactions' => [['Status' => 'CAPTURED'], ['Status' => 'REFUNDED']], 'TransactionDetails' => ['Status' => 'CAPTURED']]);
 check('not XML', Cardlink::parse('<html>'), null);
 $fake['next'] = fn(string $body): array => $xmlAnswer('<ErrorMessage><ErrorCode>1</ErrorCode><Description>Order not found</Description></ErrorMessage>');
 check('Check connection: the right keys get "no such order"', $cardlink->check($cs)['ok'], true);

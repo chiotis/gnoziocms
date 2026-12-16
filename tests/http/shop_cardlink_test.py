@@ -126,8 +126,13 @@ def answer(reference, status, amount='150.00', secret_ok=True):
     return data
 
 bank = Client()  # the bank's post comes from the customer's browser, without the shop's session in it
-st, hdr, _ = bank.request('/_shop/pay/cardlink/confirm', data=answer(ref, 'CAPTURED', secret_ok=False))
-check('a forged answer pays nothing', db('select status from shop_orders where id = ?', (order[0],))[0][0] == 'pending_payment' and 'pay=pending' in (hdr.get('Location') or ''), hdr.get('Location'))
+st, hdr, page = bank.request('/_shop/pay/cardlink/confirm', data=answer(ref, 'CAPTURED', secret_ok=False))
+check('a forged answer pays nothing', db('select status from shop_orders where id = ?', (order[0],))[0][0] == 'pending_payment')
+key = db('select view_key from shop_orders where id = ?', (order[0],))[0][0]
+check('and leads nowhere: a plain page, no order, no link to it (audit of 2026-12)', st == 400 and not hdr.get('Location') and order[1] not in page and '/checkout/order/' not in page and key not in page, (st, hdr.get('Location')))
+check('the order notes the answer it ignored', any('ignored' in m for (m,) in db("select message from shop_order_events where order_id = ?", (order[0],))))
+st, hdr, page = bank.request('/_shop/pay/cardlink/confirm', data=[(k, htmlmod.unescape(v)) for k, v in fields])
+check('the signed form to the bank, posted back as an answer, pays nothing either', st == 400 and db('select status from shop_orders where id = ?', (order[0],))[0][0] == 'pending_payment' and '/checkout/order/' not in page, st)
 st, hdr, _ = bank.request('/_shop/pay/cardlink/confirm', data=answer(ref, 'CAPTURED', amount='1.00'))
 check('nor a signed one of another amount', db('select status from shop_orders where id = ?', (order[0],))[0][0] == 'pending_payment')
 st, hdr, _ = bank.request('/_shop/pay/cardlink/confirm', data=answer(ref, 'CAPTURED'))
@@ -154,7 +159,7 @@ st, hdr, _ = pub.submit(page_url, lambda f: (f['attrs'].get('action') or '').end
 again = local(hdr.get('Location'))
 check('Pay now: to a new go page', st == 303 and again.startswith('/_shop/pay/cardlink/go?ref=') and ref2 not in again, again)
 st, _, _ = Client().request('/_shop/pay/cardlink/confirm', data=answer('NOSUCHORDER1', 'CAPTURED'))
-check('an answer for a payment the shop never made: nothing there', st == 404, st)
+check('an answer for a payment the shop never made: the same plain page', st == 400, st)
 
 # ---- refunds
 st, _, html = root.get('/admin/shop-orders?id=%d' % order[0])

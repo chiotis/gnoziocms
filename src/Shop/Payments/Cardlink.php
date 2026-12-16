@@ -39,9 +39,15 @@ final class Cardlink implements PaymentProvider, ChecksPayments
         'worldline' => ['label' => 'Worldline (Eurobank)', 'live' => 'vpos.eurocommerce.gr', 'test' => 'eurocommerce-test.cardlink.gr'],
     ];
     public const PAID = ['CAPTURED'];
-    public const FAILED = ['CANCELED', 'REFUSED', 'ERROR'];
+    public const FAILED = ['CANCELED', 'REFUSED', 'REFUSEDRISK', 'ERROR'];
     /** Fields of an answer that its digest does not cover (the loyalty "bonus" ones have their own). */
     private const NOT_SIGNED = ['_charset_', 'digest', 'submitButton', 'xlsbonusadjamt', 'xlsbonustxid', 'xlsbonusstatus', 'xlsbonusdetails', 'xlsbonusdigest'];
+    /** Every status an answer can have (REFUSEDRISK: refused for its risk score). */
+    public const STATUSES = ['AUTHORIZED', 'CAPTURED', 'CANCELED', 'REFUSED', 'REFUSEDRISK', 'ERROR'];
+    /** The fields of an answer, in the order of Cardlink's spec (Redirect integration, transaction response). */
+    private const ANSWER_FIELDS = ['version', 'mid', 'orderid', 'status', 'orderAmount', 'currency', 'paymentTotal', 'message', 'riskScore', 'payMethod', 'txId', 'sequence', 'seqTxId', 'paymentRef', 'extData'];
+    /** Their longest values (the spec's, rounded up where it gives none). */
+    private const ANSWER_LIMITS = ['version' => 2, 'mid' => 30, 'orderid' => 50, 'status' => 16, 'orderAmount' => 15, 'currency' => 3, 'paymentTotal' => 15, 'message' => 512, 'riskScore' => 16, 'payMethod' => 20, 'txId' => 32, 'sequence' => 16, 'seqTxId' => 32, 'paymentRef' => 64, 'extData' => 1024];
     private const XMLNS = 'http://www.modirum.com/schemas/vposxmlapi41';
     private const XMLNS_SIG = 'http://www.w3.org/2000/09/xmldsig#';
 
@@ -173,46 +179,58 @@ final class Cardlink implements PaymentProvider, ChecksPayments
     }
 
     /**
-     * The result the acquirer posted back, once its digest is checked: in the shape ShopCheckout::confirm() takes.
+     * The result the acquirer posted back, once its form and its digest are checked: in the shape ShopCheckout::confirm() takes.
+     *
+     * The digest covers only values, not names, so names and order are checked too (audit of 2026-12): only the response fields of
+     * Cardlink's spec, each at most once and in the spec's order, with version 2, the merchant, the order id, a status the spec
+     * knows, the amount and EUR present (and paymentTotal for a payment that went through). Anything else is refused before the
+     * digest is looked at, so no other signed text of this site (the form sent to the bank above all, whose values the customer
+     * partly writes) can be passed off as an answer.
      *
      * @param array<string, mixed> $post the fields in the order they came
      * @return array<string, mixed>
      */
     public function answer(array $post, array $settings): array
     {
-        $values = '';
-        foreach ($post as $key => $value) {
-            if (!in_array((string)$key, self::NOT_SIGNED, true) && is_scalar($value)) {
-                $values .= (string)$value;
-            }
-        }
-        $reference = (string)($post['orderid'] ?? '');
-        $status = strtoupper((string)($post['status'] ?? ''));
+        $field = static fn(string $name): string => is_string($post[$name] ?? null) ? $post[$name] : '';
+        $reference = $field('orderid');
+        $status = strtoupper($field('status'));
         $tx = [
             'ok' => false,
             'error' => '',
-            'transaction_id' => (string)($post['txId'] ?? ''),
+            'transaction_id' => $field('txId'),
             'reference' => $reference,
             'paid' => in_array($status, self::PAID, true),
             'failed' => in_array($status, self::FAILED, true),
-            'amount_cents' => ShopMoney::cents($post['orderAmount'] ?? null) ?? -1,
-            'currency' => (string)($post['currency'] ?? ''),
+            'amount_cents' => ShopMoney::cents($field('orderAmount')) ?? -1,
+            'currency' => $field('currency'),
             'merchant_trns' => null,
             'status' => $status,
             'installments' => 0,
-            'payment_ref' => (string)($post['paymentRef'] ?? ''),
-            'message' => mb_substr((string)($post['message'] ?? ''), 0, 200),
+            'payment_ref' => $field('paymentRef'),
+            'pay_method' => mb_substr($field('payMethod'), 0, 20),
+            'message' => mb_substr($field('message'), 0, 200),
         ];
+        $problem = self::answerProblem($post);
+        if ($problem !== '') {
+            return ['error' => $problem] + $tx;
+        }
+        $values = '';
+        foreach ($post as $key => $value) {
+            if (!in_array((string)$key, self::NOT_SIGNED, true)) {
+                $values .= (string)$value;
+            }
+        }
         $secret = $this->secret();
-        if ($secret === '' || !is_string($post['digest'] ?? null) || !hash_equals(self::digest($values, $secret), (string)$post['digest'])) {
+        if ($secret === '' || !hash_equals(self::digest($values, $secret), $field('digest'))) {
             return ['error' => 'The answer\'s digest is not right.'] + $tx;
         }
-        if ((string)($post['mid'] ?? '') !== (string)($settings['merchant_id'] ?? '')) {
+        if ($field('mid') !== (string)($settings['merchant_id'] ?? '')) {
             return ['error' => 'The answer is for another merchant.'] + $tx;
         }
-        if (is_string($post['xlsbonusdigest'] ?? null) && $post['xlsbonusdigest'] !== '') {
-            $bonus = ($post['xlsbonusadjamt'] ?? '') . ($post['xlsbonustxid'] ?? '') . ($post['xlsbonusstatus'] ?? '') . ($post['xlsbonusdetails'] ?? '');
-            if (!hash_equals(self::digest((string)$bonus, $secret), $post['xlsbonusdigest'])) {
+        if ($field('xlsbonusdigest') !== '') {
+            $bonus = $field('xlsbonusadjamt') . $field('xlsbonustxid') . $field('xlsbonusstatus') . $field('xlsbonusdetails');
+            if (!hash_equals(self::digest($bonus, $secret), $field('xlsbonusdigest'))) {
                 return ['error' => 'The answer\'s bonus digest is not right.'] + $tx;
             }
         }
@@ -222,15 +240,69 @@ final class Cardlink implements PaymentProvider, ChecksPayments
         return ['ok' => true] + $tx;
     }
 
+    /** What is wrong with the form of an answer posted back ('' when nothing): see answer(). @param array<string, mixed> $post */
+    public static function answerProblem(array $post): string
+    {
+        $last = -1;
+        foreach ($post as $key => $value) {
+            $key = (string)$key;
+            if (!is_string($value)) {
+                return 'The answer\'s field "' . mb_substr($key, 0, 40) . '" is not text.';
+            }
+            if (in_array($key, self::NOT_SIGNED, true)) {
+                continue;
+            }
+            $at = array_search($key, self::ANSWER_FIELDS, true);
+            if ($at === false) {
+                return 'The answer has a field the bank does not send ("' . mb_substr($key, 0, 40) . '").';
+            }
+            if ($at <= $last) {
+                return 'The answer\'s fields are not in the bank\'s order ("' . $key . '").';
+            }
+            $last = $at;
+            if (strlen($value) > (self::ANSWER_LIMITS[$key] ?? 1024)) {
+                return 'The answer\'s field "' . $key . '" is too long.';
+            }
+        }
+        foreach (['version', 'mid', 'orderid', 'status', 'orderAmount', 'currency', 'digest'] as $required) {
+            if (!is_string($post[$required] ?? null) || $post[$required] === '') {
+                return 'The answer has no ' . $required . '.';
+            }
+        }
+        $status = strtoupper($post['status']);
+        if ($post['version'] !== '2') {
+            return 'The answer is not of version 2.';
+        }
+        if (preg_match('/^[A-Za-z0-9]{1,50}$/', $post['orderid']) !== 1) {
+            return 'The answer\'s order id is not one this site makes.';
+        }
+        if (!in_array($status, self::STATUSES, true)) {
+            return 'The answer\'s status is not one the bank sends.';
+        }
+        if (!in_array(strtoupper($post['currency']), ['EUR', '978'], true)) {
+            return 'The answer is not in euros.';
+        }
+        if (in_array($status, ['CAPTURED', 'AUTHORIZED'], true) && (!is_string($post['paymentTotal'] ?? null) || $post['paymentTotal'] === '')) {
+            return 'The answer of a payment has no paymentTotal.';
+        }
+        return '';
+    }
+
     /**
      * Asks the acquirer about a payment no answer came for (XML StatusRequest).
+     *
+     * Asked by order id, the bank lists every transaction of it (the payment, then any capture, refund or void). Only the ones for
+     * this order id are read (audit of 2026-12: a signed answer about another order pays nothing); a payment is believed paid
+     * when one of them is a CAPTURED payment or capture in euros, with the amount checked by ShopCheckout::confirm(). Money given
+     * back since, or two payments in it, are said, not believed.
      *
      * @return array<string, mixed>
      */
     public function lookup(array $payment, array $settings): array
     {
-        $none = ['ok' => false, 'error' => '', 'transaction_id' => '', 'reference' => (string)$payment['reference'], 'paid' => false, 'failed' => false, 'amount_cents' => -1, 'currency' => '', 'merchant_trns' => null, 'status' => '', 'installments' => 0];
-        $answer = $this->xml($settings, 'StatusRequest', '<TransactionInfo><OrderId>' . self::esc((string)$payment['reference']) . '</OrderId></TransactionInfo>');
+        $reference = (string)$payment['reference'];
+        $none = ['ok' => false, 'error' => '', 'transaction_id' => '', 'reference' => $reference, 'paid' => false, 'failed' => false, 'amount_cents' => -1, 'currency' => '', 'merchant_trns' => null, 'status' => '', 'installments' => 0, 'pay_method' => '', 'note' => ''];
+        $answer = $this->xml($settings, 'StatusRequest', '<TransactionInfo><OrderId>' . self::esc($reference) . '</OrderId></TransactionInfo>');
         if ($answer['error'] !== '') {
             return ['error' => $answer['error']] + $none;
         }
@@ -239,13 +311,23 @@ final class Cardlink implements PaymentProvider, ChecksPayments
         if ($answer['signed'] === false) {
             return ['error' => 'Cardlink\'s answer is not signed with this site\'s shared secret.'] + $none;
         }
-        $details = $answer['data']['TransactionDetails'] ?? $answer['data'];
-        $mid = (string)($details['Mid'] ?? $details['MerchantId'] ?? $answer['data']['Mid'] ?? '');
+        $mid = (string)($answer['data']['Mid'] ?? '');
+        $all = is_array($answer['data']['Transactions'] ?? null) ? $answer['data']['Transactions'] : [];
+        if ($all === [] && (isset($answer['data']['Status']) || isset($answer['data']['TxStatus']))) {
+            $all = [$answer['data']];
+        }
+        foreach ($all as $details) {
+            $mid = $mid !== '' ? $mid : (string)($details['Mid'] ?? $details['MerchantId'] ?? '');
+            $other = (string)($details['Mid'] ?? $details['MerchantId'] ?? '');
+            if ($other !== '' && $other !== (string)($settings['merchant_id'] ?? '')) {
+                return ['error' => 'Cardlink\'s answer is for another merchant.'] + $none;
+            }
+        }
         if ($mid !== '' && $mid !== (string)($settings['merchant_id'] ?? '')) {
             return ['error' => 'Cardlink\'s answer is for another merchant.'] + $none;
         }
-        $status = strtoupper((string)($details['Status'] ?? $details['TxStatus'] ?? ''));
-        if ($status === '') {
+        $mine = array_values(array_filter($all, static fn(array $d): bool => isset($d['Status']) || isset($d['TxStatus'])));
+        if ($mine === []) {
             $said = (string)($answer['data']['ErrorMessage'] ?? $answer['data']['Description'] ?? '');
             if (self::notFound($said)) {
                 // No such order at the acquirer: the customer never got as far as paying.
@@ -257,13 +339,59 @@ final class Cardlink implements PaymentProvider, ChecksPayments
             // A status (paid or not) is believed only with the answer's digest checked.
             return ['error' => 'Cardlink\'s answer has no digest.'] + $none;
         }
+        foreach ($mine as $details) {
+            if ((string)($details['OrderId'] ?? '') !== $reference) {
+                return ['error' => 'Cardlink\'s answer is about another order (' . mb_substr((string)($details['OrderId'] ?? 'none'), 0, 50) . ').'] + $none;
+            }
+        }
+        $payments = [];
+        $givenBack = [];
+        $statuses = [];
+        foreach ($mine as $details) {
+            $status = strtoupper((string)($details['Status'] ?? $details['TxStatus'] ?? ''));
+            $statuses[] = $status;
+            $kind = strtoupper((string)($details['TxType'] ?? ''));
+            if (preg_match('/REFUND|CANCEL|VOID|REVERS|CREDIT/', $kind) === 1) {
+                if (!in_array($status, ['REFUSED', 'REFUSEDRISK', 'ERROR'], true)) {
+                    $givenBack[] = $details;
+                }
+                continue;
+            }
+            if (in_array($status, self::PAID, true)) {
+                $payments[] = $details;
+            }
+        }
+        if ($givenBack !== []) {
+            // Not believed either way: paid, and some or all of it given back (or voided) since.
+            return ['error' => 'Cardlink lists money given back for this payment; check it in the bank\'s back office.'] + $none;
+        }
+        if ($payments !== []) {
+            $first = $payments[0];
+            $currency = strtoupper((string)($first['Currency'] ?? ''));
+            if (!in_array($currency, ['EUR', '978'], true)) {
+                return ['error' => 'Cardlink\'s answer about the payment is not in euros (' . ($currency !== '' ? mb_substr($currency, 0, 8) : 'no currency') . ').'] + $none;
+            }
+            $ids = array_unique(array_filter(array_map(static fn(array $d): string => (string)($d['TxId'] ?? ''), $payments)));
+            $notes = [];
+            if (count($payments) > 1 && count($ids) > 1 && preg_match('/CAPTURE/', strtoupper(implode(' ', array_map(static fn(array $d): string => (string)($d['TxType'] ?? ''), $payments)))) !== 1) {
+                $notes[] = 'the bank lists ' . count($payments) . ' payments for it (' . implode(', ', $ids) . ')';
+            }
+            return [
+                'ok' => true,
+                'transaction_id' => (string)($first['TxId'] ?? $first['PaymentRef'] ?? ''),
+                'paid' => true,
+                'amount_cents' => ShopMoney::cents($first['OrderAmount'] ?? null) ?? -1,
+                'currency' => 'EUR',
+                'status' => strtoupper((string)($first['Status'] ?? $first['TxStatus'] ?? '')),
+                'pay_method' => mb_substr((string)($first['PaymentMethod'] ?? ''), 0, 20),
+                'note' => $notes !== [] ? 'Check it in the bank\'s back office: ' . implode('; ', $notes) . '.' : '',
+            ] + $none;
+        }
+        $status = $statuses[0];
         return [
             'ok' => true,
-            'transaction_id' => (string)($details['TxId'] ?? $details['PaymentRef'] ?? ''),
-            'paid' => in_array($status, self::PAID, true),
-            'failed' => in_array($status, self::FAILED, true),
-            'amount_cents' => ShopMoney::cents($details['OrderAmount'] ?? null) ?? -1,
-            'currency' => (string)($details['Currency'] ?? ''),
+            'paid' => false,
+            'failed' => array_diff($statuses, self::FAILED) === [],
             'status' => $status,
         ] + $none;
     }
@@ -272,26 +400,62 @@ final class Cardlink implements PaymentProvider, ChecksPayments
      * Gives money back: a RefundRequest; when the acquirer refuses it on the day of the payment (not settled yet) and all of it is
      * given back, a CancelRequest (a void) instead.
      *
+     * Only an answer signed with the shared secret, for this order id, says the money went back (audit of 2026-12). An answer that
+     * never came, or cannot be believed, is "unknown": the bank may have made the refund, so nothing else is tried (no void after
+     * a timeout) and the shop is told to look in the bank's back office before trying again.
+     *
      * @param array<string, mixed> $payment
-     * @return array{ok: bool, error: string, transaction_id: string}
+     * @return array{ok: bool, error: string, transaction_id: string, unknown: bool}
      */
     public function refund(array $settings, array $payment, int $cents): array
     {
         $info = '<OrderInfo><OrderId>' . self::esc((string)$payment['reference']) . '</OrderId><OrderAmount>' . ShopMoney::plain($cents) . '</OrderAmount><Currency>EUR</Currency></OrderInfo>';
-        $answer = $this->xml($settings, 'RefundRequest', $info);
-        $refused = $answer['error'] !== '' ? $answer['error'] : self::refusal($answer['data']);
-        if ($refused === '') {
-            return ['ok' => true, 'error' => '', 'transaction_id' => (string)($answer['data']['TxId'] ?? '')];
+        $refund = $this->secondary($settings, 'RefundRequest', $info, (string)$payment['reference']);
+        if ($refund['ok'] || $refund['unknown']) {
+            return $refund;
         }
         $sameDay = date('Y-m-d', (int)$payment['updated_at']) === date('Y-m-d');
         if ($sameDay && $cents === (int)$payment['amount_cents'] && (int)$payment['refunded_cents'] === 0) {
-            $void = $this->xml($settings, 'CancelRequest', $info);
-            $voidRefused = $void['error'] !== '' ? $void['error'] : self::refusal($void['data']);
-            if ($voidRefused === '') {
-                return ['ok' => true, 'error' => '', 'transaction_id' => (string)($void['data']['TxId'] ?? '')];
+            $void = $this->secondary($settings, 'CancelRequest', $info, (string)$payment['reference']);
+            if ($void['ok'] || $void['unknown']) {
+                return $void;
             }
         }
-        return ['ok' => false, 'error' => $refused, 'transaction_id' => ''];
+        return $refund;
+    }
+
+    /**
+     * One refund or void, and what its answer is worth.
+     *
+     * @return array{ok: bool, error: string, transaction_id: string, unknown: bool}
+     */
+    private function secondary(array $settings, string $request, string $info, string $reference): array
+    {
+        $unknown = static fn(string $why): array => ['ok' => false, 'error' => $why . ' It is not known whether the bank made it: look in the bank\'s back office before trying again.', 'transaction_id' => '', 'unknown' => true];
+        $answer = $this->xml($settings, $request, $info);
+        if ($answer['error'] !== '') {
+            return $unknown('No answer from Cardlink (' . $answer['error'] . ').');
+        }
+        $details = is_array($answer['data']['TransactionDetails'] ?? null) ? $answer['data']['TransactionDetails'] + $answer['data'] : $answer['data'];
+        $refused = self::refusal($details);
+        if ($refused !== '') {
+            // A refusal is believed as it is (it gives nothing away), signed or not, unless its digest is wrong.
+            return $answer['signed'] === false
+                ? $unknown('Cardlink\'s answer is not signed with this site\'s shared secret.')
+                : ['ok' => false, 'error' => $refused, 'transaction_id' => '', 'unknown' => false];
+        }
+        if ($answer['signed'] !== true) {
+            return $unknown('Cardlink\'s answer ' . ($answer['signed'] === null ? 'has no digest.' : 'is not signed with this site\'s shared secret.'));
+        }
+        $order = (string)($details['OrderId'] ?? '');
+        if ($order !== '' && $order !== $reference) {
+            return $unknown('Cardlink\'s answer is about another order.');
+        }
+        $mid = (string)($details['Mid'] ?? $details['MerchantId'] ?? '');
+        if ($mid !== '' && $mid !== (string)($settings['merchant_id'] ?? '')) {
+            return $unknown('Cardlink\'s answer is for another merchant.');
+        }
+        return ['ok' => true, 'error' => '', 'transaction_id' => (string)($details['TxId'] ?? ''), 'unknown' => false];
     }
 
     /**
@@ -396,8 +560,8 @@ final class Cardlink implements PaymentProvider, ChecksPayments
     }
 
     /**
-     * The interesting part of an XML answer: the children of its …Response element (TransactionDetails kept as its own array),
-     * or of its ErrorMessage.
+     * The interesting part of an XML answer: the children of its …Response element (the first TransactionDetails kept as its own
+     * array, and all of them, in order, under Transactions), or of its ErrorMessage.
      *
      * @return array<string, mixed>|null
      */
@@ -423,8 +587,9 @@ final class Cardlink implements PaymentProvider, ChecksPayments
                 $data += $children;
             } elseif (str_ends_with((string)$name, 'Response') && $node->parentNode?->localName === 'Message') {
                 $data += self::children($node);
-            } elseif ($name === 'TransactionDetails' && !isset($data['TransactionDetails'])) {
-                $data['TransactionDetails'] = self::children($node);
+            } elseif ($name === 'TransactionDetails') {
+                $data['Transactions'][] = self::children($node);
+                $data['TransactionDetails'] ??= self::children($node);
             }
         }
         return $data;

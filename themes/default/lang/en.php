@@ -348,6 +348,8 @@ return [
     'shop.pay_at_once' => 'All at once',
     'shop.pay_in_n' => '{n} installments',
     'shop.pay_back' => 'Back to the order',
+    'shop.pay_unconfirmed' => 'We could not confirm this payment. If you paid, the shop will confirm it and email you; you can also find the order in the email you received when you placed it.',
+    'shop.pay_home' => 'Back to the shop',
     'shop.order_note' => 'A note about the order (optional)',
     'shop.your_order' => 'Your order',
     'shop.terms_agree' => 'I have read and agree to the',
