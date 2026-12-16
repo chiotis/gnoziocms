@@ -334,7 +334,7 @@ final class ShopFront
                 'terms' => !empty($input['terms']),
             ],
             'errors' => array_map(fn(string $e): string => $this->errorText($e, $lang), $errors),
-            'error_fields' => $errors,
+            'error_fields' => array_merge($errors, array_map(static fn(string $e): string => substr($e, 0, -5), array_filter($errors, static fn(string $e): bool => str_ends_with($e, '_long')))),
             'customer' => $customer,
             'countries' => ShopCountries::options($quote['countries'], $lang),
             'terms_url' => $shop['terms_page'] !== '' ? ($this->pageUrl)($shop['terms_page']) : '',
@@ -360,7 +360,7 @@ final class ShopFront
             'document_title' => ($this->t)('shop.order', $lang) . ' ' . $order['number'],
             'order' => $this->orderView($order, $lang),
             'just_placed' => in_array($order['number'], (array)($_SESSION['shop_orders'] ?? []), true) && $key !== '',
-            'pay_state' => in_array((string)($_GET['pay'] ?? ''), ['paid', 'failed', 'pending'], true) ? (string)$_GET['pay'] : '',
+            'pay_state' => in_array((string)($_GET['pay'] ?? ''), ['paid', 'failed', 'pending', 'held'], true) ? (string)$_GET['pay'] : '',
             // An order sent to pay online and not paid yet can be paid again while its stock is held.
             'can_pay' => $order['status'] === 'pending_payment' && (int)$order['reserve_until'] > time() && $this->checkout->provider((string)$order['payment_method']) !== null,
             'pay_url' => '/' . ($this->prefixFor)($lang) . 'checkout/order/' . rawurlencode((string)$order['number']) . '/pay',
@@ -559,15 +559,13 @@ final class ShopFront
             return;
         }
         $result = $this->checkout->confirm(Payments\Cardlink::ID, $tx, 'cardlink');
-        if ($tx['status'] === 'AUTHORIZED') {
-            $this->orders->addEvent((int)$order['id'], 'payment', 'The bank only authorised the payment (' . $tx['transaction_id'] . '): capture it in Cardlink\'s back office, then mark the order paid.', 'cardlink');
-        }
         if ($result['outcome'] === 'paid' && $result['order'] !== null) {
             $this->toldPaid($result['order']);
         }
         $state = match ($result['outcome']) {
             'paid', 'already', 'late' => 'paid',
             'pending' => 'pending',
+            'authorized' => 'held',
             default => 'failed',
         };
         $this->go($this->orderPath($result['order'] ?? $order) . '&pay=' . $state);
@@ -1128,6 +1126,11 @@ final class ShopFront
     /** What a mistake at the checkout says: a missing field by its name, the others by their own sentence. */
     private function errorText(string $error, string $lang): string
     {
+        if (preg_match('/^(?:(billing|shipping)_)?(address|city|email)_long$/', $error, $m) === 1) {
+            $max = Payments\Cardlink::LIMITS[$m[2]];
+            $label = ($this->t)('shop.' . ($m[2] === 'address' ? 'street' : $m[2]), $lang);
+            return ($this->t)('shop.err_too_long', $lang, ['field' => $label, 'max' => (string)$max]) . ($m[1] === 'shipping' ? ' (' . ($this->t)('shop.ship_to', $lang) . ')' : '');
+        }
         if (preg_match('/^(billing|shipping)_(.+)$/', $error, $m) === 1) {
             $label = ['address' => 'street', 'address_2' => 'street_2'][$m[2]] ?? $m[2];
             return ($this->t)('shop.err_field', $lang, ['field' => ($this->t)('shop.' . $label, $lang)]) . ($m[1] === 'shipping' ? ' (' . ($this->t)('shop.ship_to', $lang) . ')' : '');
@@ -1167,7 +1170,11 @@ final class ShopFront
             'shipping_label' => $order['shipping_label'],
             'fee' => (int)$order['fee_cents'] > 0 ? $money((int)$order['fee_cents']) : '',
             'tax' => $money((int)$order['tax_cents']),
-            'payment' => ($this->t)('shop.pay_' . $order['payment_method'], $lang),
+            'payment' => implode(' · ', array_filter([
+                ($this->t)('shop.pay_' . $order['payment_method'], $lang),
+                (string)($order['pay_method'] ?? ''),
+                (int)($order['installments'] ?? 0) > 1 ? ($this->t)('shop.pay_in_n', $lang, ['n' => (string)$order['installments']]) : '',
+            ])),
             'instructions' => $order['status'] === 'on_hold' && $provider !== null ? $provider->instructions(is_array($settings) ? $settings : []) : [],
             'billing' => ShopAddress::lines($order['billing'], $lang),
             'ship_to' => ShopAddress::lines($order['shipping'], $lang),

@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.355 — 2026-12-16 — Cardlink: field limits, authorised payments on hold, IRIS and installments on the order
+The second part of the Eurobank (Worldline) review: the shop now follows the rest of Cardlink's protocol.
+- **Field limits:** paying with Cardlink, the checkout asks for a street and a city of at most 50 characters and an email of at most 64, the acquirers' limits, and marks the field that is too long. Before, they were cut off silently on the way to the bank. Other ways to pay are unchanged.
+- **AUTHORIZED payments** (the bank holds the money but has not taken it) put the order **on hold** instead of leaving it waiting, so it is never let go when its time to pay runs out. The order notes to capture the payment in the bank's back office; marking the order paid then counts the payment as paid, so it can be refunded from the order's screen. The status lookup does the same when no answer came.
+- **How it was paid:** the bank's payment method (IRIS, or the card's brand) and the installments the customer chose are kept on the order and shown on the order's page, in its emails and on the admin order screen.
+- **Check connection** passes only when the bank answers with its own "no such order", which it gives only after accepting the Merchant ID and the digest. Maintenance, errors, an empty answer or one signed with another secret are reported with what the bank said, not passed.
+- Tests: `shop-cardlink` (unit), `shop_cardlink` (HTTP).
+
 ## 0.1.354 — 2026-12-16 — Cardlink: payment confirmations, lookups and refunds checked strictly
 From a review of the Eurobank (Worldline) integration. The payment request was already right; what the shop believes afterwards is now checked as strictly as the spec allows.
 - **Answers from the bank** (`/_shop/pay/cardlink/confirm` and `/cancel`) are believed only in the exact form of Cardlink's response: only its fields, each once, in the spec's order, with version 2, the merchant, the order id, a status the bank sends, the amount, EUR, and `paymentTotal` for a payment. The digest covers the values and not the names, so before this the signed form the shop sends to the bank could be posted back with its fields renamed (a value the customer typed, such as the address, as the status) and mark an unpaid order paid. The payment method (card or IRIS) is noted with the payment.
