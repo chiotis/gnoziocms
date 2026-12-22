@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.358 — 2026-12-22 — Cardlink: same-day refunds and slow IRIS payments
+From a comparison with Cardlink's documentation and its WooCommerce plugin 1.1.3.
+- **Same-day refunds:** a payment refunded on its own day is voided, and the bank answers a void it made with the status AUTHORIZED. The shop read that as a refusal and said the refund failed although the money went back; it now records the refund.
+- **Slow payments:** when the time to pay runs out while the bank says the payment is still going on (IRIS gives the customer 30 minutes), the order is no longer cancelled. It is asked about again every ten minutes until an hour after that payment began, then let go with a note to check the bank's back office. A payment whose time ran out at the bank ends at once.
+- **IRIS refunds:** Cardlink cannot refund IRIS payments. The order's screen says so, instead of offering a refund that the bank would refuse: send the money back by bank transfer, then mark the order refunded.
+- Tests: `shop-cardlink` (unit), `shop_cardlink` (HTTP).
+
 ## 0.1.357 — 2026-12-22 — Product page: the button says Sold out
 - **Product summary:** with nothing left in stock, the add-to-cart button now says **Sold out** (Εξαντλήθηκε) instead of its usual words, also when the block has its own button label. For a product with options the words follow the chosen one. Before, the button was only greyed out and the small stock line alone said why.
 - Tests: `shop-catalogue` (unit).
