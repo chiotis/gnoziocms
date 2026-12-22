@@ -78,6 +78,11 @@ st, hdr, _ = pub.submit('/checkout', has_field('email'), form, button=('place', 
 number = db('select number from shop_orders order by id desc limit 1')[0][0]
 log = db("select subject, context_json from email_logs where recipient = 'maria@example.test'")
 check('an order\'s email: the changed subject, with its HTML part', log and log[-1][0] == 'Λάβαμε την %s!' % number and '"html":true' in (log[-1][1] or ''), log)
+kept = db("select id, body_text, body_html from email_logs where recipient = 'maria@example.test' order by id desc limit 1")[0]
+view_key = db('select view_key from shop_orders order by id desc limit 1')[0][0]
+check('the log keeps it without the order\'s key', 'key=hidden' in kept[1] and 'key=hidden' in kept[2] and view_key not in kept[1] + kept[2], kept[1])
+st, hdr, page = root.get('/admin/email-logs?id=%d&part=html' % kept[0])
+check('and shows it as it arrived', st == 200 and number in page and '#b4532a' in page, st)
 root.submit('/admin/shop-settings?tab=emails', has_field('emails[accent]'), {}, drop=['emails[html]'])
 pub.request('/_shop/cart', data={'product': 'ring00000000000e', 'quantity': '1'}, headers={'Origin': BASE, 'Accept': 'application/json'})
 pub.submit('/checkout', has_field('email'), form, button=('place', '1'))

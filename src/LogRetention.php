@@ -7,28 +7,30 @@ namespace GnozioCMS;
 use PDO;
 
 /**
- * How long the logs keep what they hold, personal data among it (audit S21): the activity log 180 days, the email log 90 and the
+ * How long the logs keep what they hold, personal data among it (audit S21): the activity log 180 days, the email log 90 (what the
+ * emails said, for their preview, 30) and the
  * payment providers' events 180, unless Settings (`retention:` in settings.yaml: `activity_days`, `email_days`, `gateway_days`,
- * 7 to 3650) say otherwise; MCP clients that never made a connection go after a week. Once a day, from the cron job's work or
+ * 7 to 3650, and `email_content_days`, 0 to 3650, where 0 keeps no content at all) say otherwise; MCP clients that never made a connection go after a week. Once a day, from the cron job's work or
  * after a visit.
  */
 final class LogRetention
 {
     public const META_KEY = 'log_retention_at';
-    public const DEFAULTS = ['activity_days' => 180, 'email_days' => 90, 'gateway_days' => 180];
+    public const DEFAULTS = ['activity_days' => 180, 'email_days' => 90, 'email_content_days' => 30, 'gateway_days' => 180];
+    private const LEAST = ['email_content_days' => 0];
 
     public function __construct(private SystemDatabase $database, private SystemMetaRepository $meta, private ?McpStore $mcp = null)
     {
     }
 
-    /** @param array<string, mixed> $settings the site's settings @return array{activity_days: int, email_days: int, gateway_days: int} */
+    /** @param array<string, mixed> $settings the site's settings @return array{activity_days: int, email_days: int, email_content_days: int, gateway_days: int} */
     public static function days(array $settings): array
     {
         $given = is_array($settings['retention'] ?? null) ? $settings['retention'] : [];
         $days = [];
         foreach (self::DEFAULTS as $key => $default) {
             $value = $given[$key] ?? null;
-            $days[$key] = is_numeric($value) && (int)$value >= 7 && (int)$value <= 3650 ? (int)$value : $default;
+            $days[$key] = is_numeric($value) && (int)$value >= (self::LEAST[$key] ?? 7) && (int)$value <= 3650 ? (int)$value : $default;
         }
         return $days;
     }
@@ -42,7 +44,7 @@ final class LogRetention
      * Clears what is older than the settings allow, when a day has passed since the last time (or always, with `$force`).
      *
      * @param array<string, mixed> $settings
-     * @return array{activity: int, email: int, gateway: int, mcp_clients: int}|null null when it was not due
+     * @return array{activity: int, email: int, email_content: int, gateway: int, mcp_clients: int}|null null when it was not due
      */
     public function run(array $settings, bool $force = false, int $now = 0): ?array
     {
@@ -57,6 +59,7 @@ final class LogRetention
         $removed = [
             'activity' => self::delete($pdo, 'DELETE FROM activity_logs WHERE created_at < :cutoff', $iso($days['activity_days'])),
             'email' => self::delete($pdo, 'DELETE FROM email_logs WHERE created_at < :cutoff', $iso($days['email_days'])),
+            'email_content' => self::delete($pdo, 'UPDATE email_logs SET body_text = NULL, body_html = NULL, attachments_json = NULL WHERE created_at < :cutoff AND body_text IS NOT NULL', $iso($days['email_content_days'])),
             'gateway' => self::delete($pdo, 'DELETE FROM shop_gateway_events WHERE at < :cutoff', $now - $days['gateway_days'] * 86400),
             'mcp_clients' => 0,
         ];

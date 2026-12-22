@@ -10,6 +10,7 @@ use GnozioCMS\ContentItem;
 use GnozioCMS\ContentPaths;
 use GnozioCMS\ContentRepository;
 use GnozioCMS\CronStatus;
+use GnozioCMS\EmailLogRepository;
 use GnozioCMS\FieldSchema;
 use GnozioCMS\FrontCache;
 use GnozioCMS\FrontRoute;
@@ -325,7 +326,8 @@ final class ShopController
         return new ShopAdmin(
             $this->services(),
             fn(string $action, string $level, ?string $type, ?string $id, string $message, array $context) => $this->logActivity($action, $level, $type, $id, $message, $context),
-            fn(array $order): string => $this->siteLink($this->langPrefix((string)$order['lang']) . 'checkout/order/' . rawurlencode((string)$order['number']) . '?key=' . $order['view_key'])
+            fn(array $order): string => $this->siteLink($this->langPrefix((string)$order['lang']) . 'checkout/order/' . rawurlencode((string)$order['number']) . '?key=' . $order['view_key']),
+            fn(string $email): int => (new EmailLogRepository($this->systemDatabase))->forgetContent($email)
         );
     }
 

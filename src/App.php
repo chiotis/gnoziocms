@@ -2144,6 +2144,25 @@ final class App
             $this->redirect('/admin/email-logs?cleared=' . $this->logAdmin()->clearEmail());
             return;
         }
+        if (isset($_GET['id'])) {
+            $email = $this->logAdmin()->emailEntry($_GET, LogRetention::days($this->settings)['email_content_days']);
+            if ($email === null) {
+                $this->redirect('/admin/email-logs');
+                return;
+            }
+            if (($_GET['part'] ?? '') === 'html') {
+                // The email on its own, as it arrived, for the frame of its page.
+                header_remove('Content-Security-Policy-Report-Only');
+                foreach (EmailCopy::HEADERS as $name => $value) {
+                    header($name . ': ' . $value);
+                }
+                header('Content-Type: text/html; charset=utf-8');
+                echo EmailCopy::page((string)$email['email']['body_html']);
+                return;
+            }
+            $this->render('@admin/email-log.twig', $email + ['types' => $this->content->getTypes(), 'user' => $this->auth->user()]);
+            return;
+        }
         $this->render('@admin/email-logs.twig', $this->logAdmin()->email($_GET) + ['types' => $this->content->getTypes(), 'user' => $this->auth->user()]);
     }
 
@@ -3989,7 +4008,7 @@ final class App
             return;
         }
         if ($removed !== null && array_sum($removed) > 0) {
-            $this->logActivity('logs.retention', 'info', 'system', null, 'Old log rows cleared: ' . $removed['activity'] . ' activity, ' . $removed['email'] . ' email, ' . $removed['gateway'] . ' payment provider events, ' . $removed['mcp_clients'] . ' unused MCP clients.', $removed);
+            $this->logActivity('logs.retention', 'info', 'system', null, 'Old log rows cleared: ' . $removed['activity'] . ' activity, ' . $removed['email'] . ' email, ' . $removed['email_content'] . ' email contents, ' . $removed['gateway'] . ' payment provider events, ' . $removed['mcp_clients'] . ' unused MCP clients.', $removed);
         }
     }
 
@@ -5349,10 +5368,11 @@ final class App
         }
     }
 
-    private function logEmailAttempt(string $to, string $subject, string $provider, bool $ok, string $error = '', array $context = []): void
+    /** @param array<string, mixed> $copy what the log keeps of the email itself (EmailCopy::of()), or nothing */
+    private function logEmailAttempt(string $to, string $subject, string $provider, bool $ok, string $error = '', array $context = [], array $copy = []): void
     {
         try {
-            $this->emailLogs->record([
+            $this->emailLogs->record($copy + [
                 'recipient' => $to,
                 'subject' => $subject,
                 'status' => $ok ? 'sent' : 'failed',
@@ -6164,7 +6184,9 @@ final class App
     /** @param array<int, array{path: string, name: string, mime: string}> $attachments */
     private function sendEmailMessage(string $to, string $subject, string $body, array $headers, array $attachments = [], ?string $html = null): bool
     {
+        $started = microtime(true);
         $result = $this->mailer()->send($to, $subject, $body, $headers, $attachments, $html);
+        $took = (int)round((microtime(true) - $started) * 1000);
         $this->logEmailAttempt($to, $subject, $result['provider'], $result['ok'], $result['error'], [
             'driver_setting' => (string)($this->settings['forms']['notifications']['driver'] ?? ''),
             'from' => (string)($headers['From'] ?? ''),
@@ -6173,7 +6195,10 @@ final class App
             'bcc' => (string)($headers['Bcc'] ?? ''),
             'attachments' => count($attachments),
             'html' => $html !== null,
-        ]);
+            'message_id' => $result['message_id'],
+            'response' => $result['response'],
+            'took_ms' => $took,
+        ], LogRetention::days($this->settings)['email_content_days'] > 0 ? EmailCopy::of($body, $html, $attachments) : []);
         return $result['ok'];
     }
 

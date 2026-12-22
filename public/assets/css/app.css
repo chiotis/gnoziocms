@@ -233,6 +233,9 @@ html.dark body.bg-slate-100 { background-color: #0b1120; }
 .dark .section-nav-link[aria-current="page"] { background: #0f172a; border-color: #2b3a52; box-shadow: none; color: #f1f5f9; }
 .dark .section-nav-link[aria-current="page"] svg { color: #f1f5f9; }
 
+/* Email log, one email: the chosen preview width in dark mode. */
+.dark [data-email-width][aria-pressed="true"] { background: #1e293b; color: #f1f5f9; }
+
 /* Tabs, everywhere in the admin: quiet text on a hairline, the current one dark with a 2px underline.
    The classes on the buttons only set spacing; colour and state live here (the .active class or aria-selected). */
 .tab-button {

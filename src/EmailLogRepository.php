@@ -8,6 +8,9 @@ use PDO;
 
 final class EmailLogRepository
 {
+    /** What a list shows: everything but the emails themselves, which can be long. */
+    private const LIST_COLUMNS = 'id, recipient, subject, status, provider, error_message, context_json, created_at';
+
     public function __construct(private SystemDatabase $database)
     {
     }
@@ -28,9 +31,9 @@ final class EmailLogRepository
 
         $stmt = $this->pdo()->prepare(
             'INSERT INTO email_logs
-                (recipient, subject, status, provider, error_message, context_json, created_at)
+                (recipient, subject, status, provider, error_message, context_json, created_at, body_text, body_html, attachments_json)
              VALUES
-                (:recipient, :subject, :status, :provider, :error_message, :context_json, :created_at)'
+                (:recipient, :subject, :status, :provider, :error_message, :context_json, :created_at, :body_text, :body_html, :attachments_json)'
         );
         $stmt->execute([
             'recipient' => trim((string)($data['recipient'] ?? '')),
@@ -40,6 +43,10 @@ final class EmailLogRepository
             'error_message' => $this->nullableString($data['error_message'] ?? null),
             'context_json' => $contextJson,
             'created_at' => (string)($data['created_at'] ?? gmdate('c')),
+            // The copy of the email (EmailCopy), when the site keeps one.
+            'body_text' => isset($data['body_text']) ? (string)$data['body_text'] : null,
+            'body_html' => isset($data['body_html']) ? (string)$data['body_html'] : null,
+            'attachments_json' => !empty($data['attachments']) ? json_encode($data['attachments'], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_PARTIAL_OUTPUT_ON_ERROR) : null,
         ]);
 
         return (int)$this->pdo()->lastInsertId();
@@ -51,7 +58,7 @@ final class EmailLogRepository
         [$where, $params] = $this->buildWhere($filters);
         $limit = max(1, min(200, $limit));
         $offset = max(0, $offset);
-        $sql = 'SELECT * FROM email_logs';
+        $sql = 'SELECT ' . self::LIST_COLUMNS . ' FROM email_logs';
         if ($where !== []) {
             $sql .= ' WHERE ' . implode(' AND ', $where);
         }
@@ -66,6 +73,28 @@ final class EmailLogRepository
         $stmt->execute();
 
         return $stmt->fetchAll();
+    }
+
+    /** One email with its content. @return array<string, mixed>|null */
+    public function find(int $id): ?array
+    {
+        if ($id <= 0 || !$this->database->isAvailable()) {
+            return null;
+        }
+        $stmt = $this->pdo()->prepare('SELECT * FROM email_logs WHERE id = :id');
+        $stmt->execute(['id' => $id]);
+        return $stmt->fetch() ?: null;
+    }
+
+    /** Empties the kept content of the emails sent to an address (someone's right to be forgotten); the rows stay until their time. */
+    public function forgetContent(string $recipient): int
+    {
+        if (trim($recipient) === '' || !$this->database->isAvailable()) {
+            return 0;
+        }
+        $stmt = $this->pdo()->prepare('UPDATE email_logs SET body_text = NULL, body_html = NULL, attachments_json = NULL WHERE LOWER(recipient) = LOWER(:recipient) AND body_text IS NOT NULL');
+        $stmt->execute(['recipient' => trim($recipient)]);
+        return $stmt->rowCount();
     }
 
     public function count(array $filters = []): int
@@ -123,7 +152,7 @@ final class EmailLogRepository
 
         $q = trim((string)($filters['q'] ?? ''));
         if ($q !== '') {
-            $where[] = '(subject LIKE :q OR error_message LIKE :q OR context_json LIKE :q)';
+            $where[] = '(subject LIKE :q OR error_message LIKE :q OR context_json LIKE :q OR body_text LIKE :q)';
             $params['q'] = '%' . $q . '%';
         }
 
