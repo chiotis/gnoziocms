@@ -83,6 +83,12 @@ final class ShopPayments
             ->execute(['n' => max(0, $installments), 'now' => time(), 'id' => $id]);
     }
 
+    /** Whether a payment through Cardlink was made with IRIS (as markPaid() noted it), which the bank cannot refund. */
+    public static function cardlinkIris(array $payment): bool
+    {
+        return $payment['provider'] === Payments\Cardlink::ID && preg_match('/, IRIS$/', (string)($payment['detail'] ?? '')) === 1;
+    }
+
     public function markFailed(int $id, string $detail = ''): void
     {
         $this->pdo()->prepare("UPDATE shop_payments SET status = 'failed', detail = :detail, updated_at = :now WHERE id = :id AND status = 'started'")

@@ -286,6 +286,17 @@ $fake['next'] = function (string $body) use (&$kinds, $xmlAnswer): array {
         : $xmlAnswer('<CancelResponse><Status>CANCELED</Status><TxId>91000125</TxId></CancelResponse>');
 };
 check('on the day of the payment, all of it: a void when a refund is not yet possible', [$cardlink->refund($cs, $paid, 12400)['ok'], $kinds], [true, ['RefundRequest', 'CancelRequest']]);
+// A void that went through is answered AUTHORIZED (Cardlink's CancelResponse sample).
+$refusedThen = static fn(string $status): Closure => fn(string $body): array => str_contains($body, '<RefundRequest>')
+    ? $xmlAnswer('<RefundResponse><Status>ERROR</Status><Description>Transaction not settled</Description></RefundResponse>')
+    : $xmlAnswer('<CancelResponse><OrderId>' . $paid['reference'] . '</OrderId><OrderAmount>124.0</OrderAmount><Currency>EUR</Currency><PaymentTotal>124.0</PaymentTotal><Status>' . $status . '</Status><TxId>92639550455331</TxId><PaymentRef>102963</PaymentRef><Description>' . $status . ' response code</Description></CancelResponse>');
+$usual = $fake['next'];
+$fake['next'] = $refusedThen('AUTHORIZED');
+$void = $cardlink->refund($cs, $paid, 12400);
+check('a void answered AUTHORIZED went through', [$void['ok'], $void['transaction_id'], $void['unknown']], [true, '92639550455331', false]);
+$fake['next'] = $refusedThen('REFUSED');
+check('a void answered REFUSED did not', $cardlink->refund($cs, $paid, 12400)['ok'], false);
+$fake['next'] = $usual;
 $kinds = [];
 $part = $cardlink->refund($cs, $paid, 1000);
 check('a part on that day is not voided: the refusal is said', [$part['ok'], $kinds, str_contains($part['error'], 'not settled')], [false, ['RefundRequest'], true]);
@@ -368,6 +379,40 @@ $fake['next'] = fn(string $body): array => $xmlAnswer('<StatusResponse>' . $tx2(
 $checkout->expire();
 check('no answer came, and the bank says authorised: on hold, not let go', [$orders->get($lateAuth['order']['id'])['status'], $payments->byReference('cardlink', $goL['ref'])['status']], ['on_hold', 'authorized']);
 $checkout->changeStatus((int)$lateAuth['order']['id'], 'cancelled', 'system', 'Test over.');
+
+// ---- the time to pay runs out while the bank is still at it (IRIS: up to 30 minutes in the customer's bank app)
+$askAgain = static function () use ($pdo): void { $pdo->exec("DELETE FROM shop_gateway_events WHERE kind = 'lookup'"); };
+$bankSays = static fn(string $ref, string $status): Closure => fn(string $body): array => $xmlAnswer('<StatusResponse>' . $tx2($ref, 'PAYMENT', $status, '8201') . '</StatusResponse>');
+foreach (['INPAYMENT', 'PREPROCESS', 'PROCESSING'] as $status) {
+    $slow = $checkout->place($form, $cart, null, 'el');
+    parse_str((string)parse_url($slow['redirect'], PHP_URL_QUERY), $goS);
+    $late($slow['order']['id']);
+    $fake['next'] = $bankSays($goS['ref'], $status);
+    $checkout->expire();
+    check($status . ': the order is not let go', [$orders->get($slow['order']['id'])['status'], $payments->byReference('cardlink', $goS['ref'])['status']], ['pending_payment', 'started']);
+    if ($status !== 'PROCESSING') {
+        $checkout->changeStatus((int)$slow['order']['id'], 'cancelled', 'system', 'Test over.');
+    }
+}
+$r = $checkout->confirm('cardlink', $cardlink->answer($sign(array_replace($answer($goS['ref'], 'CAPTURED'), ['payMethod' => 'IRIS'])), $cs), 'cardlink');
+check('then paid with IRIS: the order is paid', [$r['outcome'], $orders->get($slow['order']['id'])['status']], ['paid', 'paid']);
+check('an IRIS payment is known as one Cardlink cannot refund, a card is not', [ShopPayments::cardlinkIris($payments->byReference('cardlink', $goS['ref'])), ShopPayments::cardlinkIris($paid)], [true, false]);
+
+$slow = $checkout->place($form, $cart, null, 'el');
+parse_str((string)parse_url($slow['redirect'], PHP_URL_QUERY), $goS);
+$late($slow['order']['id']);
+$fake['next'] = $bankSays($goS['ref'], 'TIMEDOUT');
+$checkout->expire();
+check('its time ran out at the bank: let go', [$orders->get($slow['order']['id'])['status'], $payments->byReference('cardlink', $goS['ref'])['status']], ['cancelled', 'failed']);
+
+$slow = $checkout->place($form, $cart, null, 'el');
+parse_str((string)parse_url($slow['redirect'], PHP_URL_QUERY), $goS);
+$late($slow['order']['id']);
+$pdo->exec('UPDATE shop_payments SET created_at = ' . (time() - 3700) . ' WHERE order_id = ' . (int)$slow['order']['id']);
+$askAgain();
+$fake['next'] = $bankSays($goS['ref'], 'INPAYMENT');
+$checkout->expire();
+check('no final word an hour after it began: let go, with a note to check the bank', [$orders->get($slow['order']['id'])['status'], str_contains(json_encode($orders->events($slow['order']['id'])), 'no final word')], ['cancelled', true]);
 
 $fake['next'] = fn(string $body): array => $xmlAnswer('<ErrorMessage><ErrorCode>9</ErrorCode><Description>System is under maintenance</Description></ErrorMessage>');
 $maint = $cardlink->check($cs);

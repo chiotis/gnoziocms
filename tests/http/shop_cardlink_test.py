@@ -166,6 +166,15 @@ st, _, _ = Client().request('/_shop/pay/cardlink/confirm', data=answer('NOSUCHOR
 check('an answer for a payment the shop never made: the same plain page', st == 400, st)
 
 # ---- refunds
+# The second order is paid with IRIS, which the bank cannot refund: the screen says so, and a refund asked for anyway goes nowhere.
+ref3 = re.search(r'ref=([A-Za-z0-9]+)', again).group(1)
+iris = [(k, 'IRIS' if k == 'payMethod' else v) for k, v in answer(ref3, 'CAPTURED') if k != 'digest']
+bank.request('/_shop/pay/cardlink/confirm', data=iris + [('digest', digest(''.join(v for _, v in iris)))])
+st, _, html = root.get('/admin/shop-orders?id=%d' % second[0])
+check('an IRIS payment: no refund through Cardlink, and why', 'data-no-refund' in html and 'Refund through Cardlink' not in html and 'Payments</h2>' in html, st)
+asked = len(BANK['requests'])
+st, hdr, _ = root.submit('/admin/shop-orders?id=%d' % second[0], lambda f: ['action', 'resend'] in [list(x) for x in f['fields']], {'action': 'refund', 'amount': '10'})
+check('asked for anyway: refused before the bank is asked', len(BANK['requests']) == asked and db('select refunded_cents from shop_payments where reference = ?', (ref3,))[0][0] == 0 and db('select status from shop_orders where id = ?', (second[0],))[0][0] == 'paid', hdr.get('Location'))
 st, _, html = root.get('/admin/shop-orders?id=%d' % order[0])
 check('the order\'s screen lists the payment, and can refund it', 'Cardlink · €150' in html and 'Refund through Cardlink' in html)
 st, hdr, _ = root.submit('/admin/shop-orders?id=%d' % order[0], lambda f: ['action', 'refund'] in [list(x) for x in f['fields']], {'amount': '50'})

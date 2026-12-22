@@ -154,7 +154,9 @@
             {% endfor %}
           </ul>
           {% set paid = payments|filter(p => p.status == 'paid' and p.amount_cents > p.refunded_cents)|first %}
-          {% if paid %}
+          {% if paid and paid.no_refund %}
+            <p class="border-t border-slate-200 px-4 py-3 text-xs text-slate-600" data-no-refund>Paid with IRIS, which Cardlink cannot refund, here or in its back office. Send the money back by bank transfer, then mark the order refunded.</p>
+          {% elseif paid %}
             <form method="post" action="{{ url('admin/shop-orders?id=' ~ order.id) }}" class="grid gap-2 border-t border-slate-200 px-4 py-3" data-confirm="Give the money back through {{ paid.provider == 'cardlink' ? 'Cardlink' : 'Viva Wallet' }}? This cannot be undone.">
               {{ csrf_field() }}<input type="hidden" name="action" value="refund">
               <label class="text-xs text-slate-600">Refund (€) <input type="number" name="amount" value="{{ paid.left }}" min="0.01" max="{{ paid.left }}" step="0.01" class="{{ input }} mt-1"></label>
