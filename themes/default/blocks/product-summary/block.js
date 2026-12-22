@@ -26,7 +26,10 @@
       if (sku) sku.textContent = match && match.sku ? match.sku : sku.textContent;
       if (stock) stock.textContent = !match ? stock.getAttribute('data-none') : (match.available ? stock.getAttribute('data-in') : stock.getAttribute('data-out'));
       var add = summary.querySelector('.product-add');
-      if (add) add.disabled = !match || !match.available;
+      if (add) {
+        add.disabled = !match || !match.available;
+        add.textContent = add.getAttribute(match && !match.available ? 'data-sold-out' : 'data-add-label');
+      }
     }
     summary.addEventListener('change', function (event) {
       if (event.target && event.target.matches('[data-option] input')) update();

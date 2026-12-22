@@ -891,7 +891,7 @@ The product's collection, name and price, its options as choices (finish, size),
 | `show_collection` | true / false; default `true` |  |
 | `show_sku` | true / false; default `false` |  |
 | `note` | text |  |
-| `button_label` | text | Leave it empty for the usual words in each language (Add to cart, Στο καλάθι). A language with its own set of blocks can have its own label. |
+| `button_label` | text | Leave it empty for the usual words in each language (Add to cart, Στο καλάθι). With nothing left in stock the button says Sold out instead. A language with its own set of blocks can have its own label. |
 
 ### `quote` — Quote
 One large quotation, with who said it and an optional photo.
