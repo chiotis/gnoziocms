@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.357 — 2026-12-22 — Product page: the button says Sold out
+- **Product summary:** with nothing left in stock, the add-to-cart button now says **Sold out** (Εξαντλήθηκε) instead of its usual words, also when the block has its own button label. For a product with options the words follow the chosen one. Before, the button was only greyed out and the small stock line alone said why.
+- Tests: `shop-catalogue` (unit).
+
 ## 0.1.356 — 2026-12-16 — New block: PDF
 - **New block: PDF** (Media). Shows a PDF on the page in the browser's own viewer: a menu, a brochure, a report. Pick the file from the Library, whose picker now offers only PDFs for it. *Viewer with a bar* names the file (its name when no title is given) with its size and has **Open** (a new tab) and **Download**; *Viewer only* is the viewer alone. It can open at a chosen page; in the Design tab the height (60% or 85% of the screen, or a whole A4 page), the browser's PDF toolbar and *Offer the file for download*. Phones that cannot show a PDF on a page (most Android phones) get the *Picture for phones* with Open and Download buttons instead. A file that is not a PDF leaves the block empty. A PDF on another site shows only if that site allows it.
 - Tests: `blocks_pack` (HTTP).
