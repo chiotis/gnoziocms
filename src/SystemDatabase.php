@@ -216,6 +216,15 @@ final class SystemDatabase
                 }
             }
         });
+        // The email log's copy of what was sent (EmailCopy), for its preview; emptied sooner than the rows go (LogRetention).
+        $this->applyMigration($pdo, '202612220001_email_log_content', function (PDO $db): void {
+            $columns = array_column($db->query('PRAGMA table_info(email_logs)')->fetchAll(PDO::FETCH_ASSOC), 'name');
+            foreach (['body_text', 'body_html', 'attachments_json'] as $name) {
+                if (!in_array($name, $columns, true)) {
+                    $db->exec("ALTER TABLE email_logs ADD COLUMN {$name} TEXT");
+                }
+            }
+        });
     }
 
     /**

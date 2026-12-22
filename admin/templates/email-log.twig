@@ -1,0 +1,133 @@
+{% extends '@admin/base.twig' %}
+{% set page_heading = 'Logs' %}
+{% import '@admin/partials/ui.twig' as ui %}
+{#
+  One email of the log: the message as it arrived (its HTML in a frame that runs no scripts, at a desktop's or a phone's width),
+  its plain text and HTML source, and beside it how it was delivered. The content is a copy with private links' keys hidden
+  (EmailCopy), kept for `retention: email_content_days`; the rest of the row stays longer. admin-email-log.js sizes the frame.
+#}
+{% macro row(label, value, copy) %}
+  {% if value is not empty %}
+    <div>
+      <dt class="text-xs text-slate-500">{{ label }}</dt>
+      <dd class="mt-0.5 flex items-start gap-2 text-slate-800">
+        <span class="min-w-0 grow [overflow-wrap:anywhere]">{{ value }}</span>
+        {% if copy %}<button type="button" data-copy="{{ value }}" class="shrink-0 rounded px-1.5 py-0.5 text-xs font-medium text-slate-500 hover:bg-slate-100 hover:text-slate-800" aria-label="Copy {{ label|lower }}">Copy</button>{% endif %}
+      </dd>
+    </div>
+  {% endif %}
+{% endmacro %}
+
+{% block content %}
+  {% include '@admin/partials/logs-tabs.twig' with {current: 'email'} %}
+  {% set card = 'rounded-lg border border-slate-200 bg-white' %}
+  {% set tab = 'tab-button px-3 py-2.5 text-sm font-medium' %}
+  {% set from = info.from|default('') %}
+  {% set from_name = '<' in from ? from|split('<')|first|trim(' "') : '' %}
+  {% set has_html = email.body_html is not empty %}
+  {% set html_url = url('admin/email-logs?id=' ~ email.id ~ '&part=html') %}
+
+  <div class="mb-4 flex flex-wrap items-center gap-2">
+    <a href="{{ url('admin/email-logs' ~ (back ? '?' ~ back|url_encode : '')) }}" class="text-sm text-slate-500 hover:text-slate-800">← Email log</a>
+    {{ ui.status_badge(email.status) }}
+  </div>
+
+  {% if email.status == 'failed' %}
+    <div class="mb-4 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800" role="status">
+      <p class="font-medium">This email was not sent.</p>
+      <p class="mt-0.5 [overflow-wrap:anywhere]">{{ email.error_message ?: 'The provider gave no reason.' }}</p>
+    </div>
+  {% endif %}
+
+  <div class="grid gap-4 lg:grid-cols-[minmax(0,1fr)_320px]">
+    <section class="{{ card }} min-w-0 self-start" data-tabs data-email-log>
+      <header class="flex items-start gap-3 px-4 pt-4">
+        <span class="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-slate-100 text-sm font-semibold text-slate-600" aria-hidden="true">{{ (from_name ?: from ?: '?')|slice(0, 1)|upper }}</span>
+        <div class="min-w-0 grow">
+          <h2 class="text-base font-semibold text-slate-900 [overflow-wrap:anywhere]">{{ email.subject ?: '(no subject)' }}</h2>
+          <p class="mt-0.5 text-sm text-slate-600 [overflow-wrap:anywhere]">{{ from ?: 'Unknown sender' }}</p>
+          <p class="text-sm text-slate-500 [overflow-wrap:anywhere]">to {{ email.recipient }}</p>
+        </div>
+        <time class="hidden shrink-0 text-xs text-slate-500 sm:block" datetime="{{ email.created_at }}">{{ email.created_at|date('j M Y, H:i') }}</time>
+      </header>
+
+      {% if not kept %}
+        <div class="mt-4 border-t border-slate-200">
+          {{ ui.empty_state('No copy of this email', kept_days > 0
+            ? 'What an email said is kept for ' ~ kept_days ~ ' days, and only for emails sent since the log began keeping it.'
+            : 'This site is set not to keep what its emails say (retention: email_content_days in settings.yaml).') }}
+        </div>
+      {% else %}
+        <div class="mt-3 flex flex-wrap items-end justify-between gap-x-4 border-b border-slate-200 px-2">
+          <div class="flex gap-1" role="tablist" aria-label="Versions of the email">
+            {% if has_html %}<button type="button" role="tab" class="{{ tab }}" data-tab="preview" data-tab-default>Preview</button>{% endif %}
+            <button type="button" role="tab" class="{{ tab }}" data-tab="text">Plain text</button>
+            {% if has_html %}<button type="button" role="tab" class="{{ tab }}" data-tab="source">HTML source</button>{% endif %}
+          </div>
+          {% if has_html %}
+            <div class="hidden items-center gap-1 py-1.5 sm:flex" role="group" aria-label="Preview width" data-email-widths>
+              {% for width, label in {'': 'Desktop', '375': 'Phone'} %}
+                <button type="button" data-email-width="{{ width }}" aria-pressed="{{ loop.first ? 'true' : 'false' }}" class="rounded-md px-2 py-1 text-xs font-medium text-slate-500 hover:bg-slate-100 hover:text-slate-800 aria-pressed:bg-slate-100 aria-pressed:text-slate-900">{{ label }}</button>
+              {% endfor %}
+            </div>
+          {% endif %}
+        </div>
+
+        {% if has_html %}
+          <div data-tab-panel="preview" role="tabpanel" class="overflow-x-auto bg-slate-100 p-3 sm:p-4">
+            <iframe src="{{ html_url }}" title="The email as it arrived" sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox" referrerpolicy="no-referrer" class="mx-auto block h-[640px] w-full rounded border border-slate-200" style="background:#fff" data-email-frame></iframe>
+          </div>
+          <div data-tab-panel="source" role="tabpanel" class="hidden">
+            <div class="flex justify-end px-4 pt-3"><button type="button" data-email-copy="source" class="rounded-md border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50">Copy HTML</button></div>
+            <pre tabindex="0" aria-label="HTML source" class="max-h-[640px] overflow-auto whitespace-pre-wrap p-4 font-mono text-xs leading-relaxed text-slate-700 [overflow-wrap:anywhere]" data-email-text="source">{{ email.body_html }}</pre>
+          </div>
+        {% endif %}
+        <div data-tab-panel="text" role="tabpanel"{% if has_html %} class="hidden"{% endif %}>
+          {% if not has_html and info.html|default(false) %}<p class="px-4 pt-3 text-xs text-slate-500">This email also had an HTML version, too large to keep.</p>{% endif %}
+          <div class="flex justify-end px-4 pt-3"><button type="button" data-email-copy="text" class="rounded-md border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50">Copy text</button></div>
+          <pre tabindex="0" aria-label="Plain text" class="whitespace-pre-wrap p-4 font-sans text-sm leading-relaxed text-slate-800 [overflow-wrap:anywhere]" data-email-text="text">{{ email.body_text }}</pre>
+        </div>
+        <p class="border-t border-slate-200 px-4 py-2.5 text-xs text-slate-500">Private keys in links (password resets, guests' orders, downloads) are hidden in this copy, so those links do not work from here. The copy is removed after {{ kept_days }} days.</p>
+      {% endif %}
+    </section>
+
+    <aside class="grid content-start gap-4">
+      <section class="{{ card }} px-4 py-3 text-sm">
+        <h2 class="mb-3 text-sm font-semibold text-slate-900">Delivery</h2>
+        <dl class="grid gap-3">
+          {{ _self.row(email.status == 'sent' ? 'Handed to the provider' : 'Tried', email.created_at|date('d/m/Y H:i:s') ~ (info.took_ms|default(0) >= 100 ? ' (took ' ~ (info.took_ms / 1000)|number_format(1) ~ ' s)' : '')) }}
+          {{ _self.row('Provider', {smtp: 'SMTP', ses: 'Amazon SES', none: 'None set up'}[email.provider] ?? email.provider) }}
+          {{ _self.row('Provider\'s answer', info.response|default('')) }}
+          {{ _self.row('Message ID', info.message_id|default(''), true) }}
+        </dl>
+        {% if email.status == 'sent' %}<p class="mt-3 text-xs text-slate-500">Sent means the provider accepted it. Whether it reached the inbox shows in the provider's own log.</p>{% endif %}
+      </section>
+      <section class="{{ card }} px-4 py-3 text-sm">
+        <h2 class="mb-3 text-sm font-semibold text-slate-900">Addresses</h2>
+        <dl class="grid gap-3">
+          {{ _self.row('From', from) }}
+          {{ _self.row('To', email.recipient, true) }}
+          {{ _self.row('Cc', info.cc|default('')) }}
+          {{ _self.row('Bcc', info.bcc|default('')) }}
+          {{ _self.row('Reply to', info.reply_to|default('')) }}
+        </dl>
+      </section>
+      {% if attachments or info.attachments|default(0) > 0 %}
+        <section class="{{ card }} px-4 py-3 text-sm">
+          <h2 class="mb-3 text-sm font-semibold text-slate-900">Attachments</h2>
+          {% if attachments %}
+            <ul class="grid gap-2">
+              {% for file in attachments %}
+                <li class="flex items-baseline justify-between gap-3"><span class="min-w-0 text-slate-800 [overflow-wrap:anywhere]">{{ file.name }}</span><span class="shrink-0 text-xs text-slate-500">{{ file.size >= 1048576 ? (file.size / 1048576)|number_format(1) ~ ' MB' : (file.size / 1024)|round(0, 'ceil') ~ ' KB' }}</span></li>
+              {% endfor %}
+            </ul>
+            <p class="mt-3 text-xs text-slate-500">The log keeps the names, not the files.</p>
+          {% else %}
+            <p class="text-slate-600">{{ info.attachments }} {{ info.attachments == 1 ? 'file' : 'files' }}</p>
+          {% endif %}
+        </section>
+      {% endif %}
+    </aside>
+  </div>
+  <script src="{{ asset('js/admin-email-log.js') }}" defer></script>
+{% endblock %}

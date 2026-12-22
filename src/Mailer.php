@@ -35,7 +35,8 @@ final class Mailer
      * @param array<string, string> $headers From, Reply-To, Cc, Bcc
      * @param array<int, array{path: string, name: string, mime?: string}> $attachments files to send along
      * @param string|null $html an HTML version of the body, sent beside the text (multipart/alternative)
-     * @return array{ok: bool, provider: string, error: string}
+     * @return array{ok: bool, provider: string, error: string, message_id: string, response: string} message_id: what the provider
+     *         knows the email by; response: what it answered when it took it
      */
     public function send(string $to, string $subject, string $body, array $headers, array $attachments = [], ?string $html = null): array
     {
@@ -54,7 +55,7 @@ final class Mailer
             $result['error'] = strtoupper($provider) . ' send failed.';
         }
 
-        return ['ok' => $result['ok'], 'provider' => $provider, 'error' => $result['error']];
+        return ['ok' => $result['ok'], 'provider' => $provider, 'error' => $result['error'], 'message_id' => (string)($result['message_id'] ?? ''), 'response' => (string)($result['response'] ?? '')];
     }
 
     /** @return string[] */
@@ -93,7 +94,7 @@ final class Mailer
             && trim((string)($ses['region'] ?? '')) !== '';
     }
 
-    /** @return array{ok: bool, error: string} */
+    /** @return array{ok: bool, error: string, message_id?: string, response?: string} */
     private function sendViaSmtp(string $to, string $subject, string $body, array $headers, array $attachments = [], ?string $html = null): array
     {
         $smtp = is_array($this->config['smtp'] ?? null) ? $this->config['smtp'] : [];
@@ -169,9 +170,10 @@ final class Mailer
             return $fail('DATA', $response);
         }
 
+        $messageId = bin2hex(random_bytes(12)) . '@' . (strstr($fromEmail, '@') !== false ? substr((string)strstr($fromEmail, '@'), 1) : 'localhost');
         $lines = [
             'Date: ' . date(DATE_RFC2822),
-            'Message-ID: <' . bin2hex(random_bytes(12)) . '@' . (strstr($fromEmail, '@') !== false ? substr((string)strstr($fromEmail, '@'), 1) : 'localhost') . '>',
+            'Message-ID: <' . $messageId . '>',
             'To: ' . $this->headerValue($to),
             'Subject: ' . $this->encodeHeader($subject),
         ];
@@ -210,7 +212,7 @@ final class Mailer
         }
         $this->smtpCommand($fp, 'QUIT', 221, $response);
         fclose($fp);
-        return ['ok' => true, 'error' => ''];
+        return ['ok' => true, 'error' => '', 'message_id' => $messageId, 'response' => mb_substr(mb_scrub(trim($accepted), 'UTF-8'), 0, 500)];
     }
 
     /** @param resource $fp */
@@ -242,7 +244,7 @@ final class Mailer
         return $data;
     }
 
-    /** @return array{ok: bool, error: string} */
+    /** @return array{ok: bool, error: string, message_id?: string, response?: string} */
     /**
      * The message's body as MIME lines (its headers, a blank line, the content): the text alone, or the text and the HTML as
      * multipart/alternative, the HTML in base64 so no line is ever too long for SMTP.
@@ -369,7 +371,8 @@ final class Mailer
             $curlError = '';
         }
         if ($status >= 200 && $status < 300) {
-            return ['ok' => true, 'error' => ''];
+            $messageId = is_string($response) ? (string)(json_decode($response, true)['MessageId'] ?? '') : '';
+            return ['ok' => true, 'error' => '', 'message_id' => $messageId, 'response' => 'HTTP ' . $status];
         }
         $message = is_string($response) ? (string)(json_decode($response, true)['message'] ?? '') : '';
         return ['ok' => false, 'error' => 'SES returned HTTP ' . $status . ($message !== '' ? ': ' . $message : ($curlError !== '' ? ': ' . $curlError : '.'))];

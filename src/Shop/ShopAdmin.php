@@ -14,11 +14,13 @@ final class ShopAdmin
     /**
      * @param \Closure(string, string, ?string, ?string, string, array<string, mixed>): void $log
      * @param \Closure(array<string, mixed>): string $orderUrl the public address of an order, with its key
+     * @param (\Closure(string): int)|null $forgetEmails empties what the email log kept of the emails to an address
      */
     public function __construct(
         private ShopServices $shop,
         private \Closure $log,
-        private \Closure $orderUrl
+        private \Closure $orderUrl,
+        private ?\Closure $forgetEmails = null
     ) {
     }
 
@@ -410,6 +412,10 @@ final class ShopAdmin
         }
         $this->shop->orders()->unlink($id);
         $this->shop->customers()->delete($id);
+        // Nor does the email log go on holding what the shop wrote to them.
+        if ($this->forgetEmails !== null) {
+            ($this->forgetEmails)((string)$customer['email']);
+        }
         ($this->log)('shop.customer_deleted', 'warning', 'shop', 'customer:' . $id, 'A customer account was deleted.', []);
         return true;
     }

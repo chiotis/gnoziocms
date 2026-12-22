@@ -286,14 +286,22 @@ set, and says why. Pages themselves are still built with the request's host when
 
 The activity log (with each row's address and browser), the email log and the payment providers' events hold personal data, so
 they are cleared once a day (`LogRetention`, from the cron job's work or after a visit): activity after **180 days**, emails
-after **90**, provider events after **180**. Other periods (7 to 3650 days) go in `settings.yaml`:
+after **90**, provider events after **180**. What an email said (its text, HTML and the names of its attachments, for the preview
+in **Logs > Email**) goes sooner, after **30**. Other periods (7 to 3650 days) go in `settings.yaml`; `email_content_days` also
+takes less, and `0` keeps no content:
 
 ```yaml
 retention:
   activity_days: 365
-  email_days: 30
+  email_days: 60
+  email_content_days: 14
   gateway_days: 180
 ```
+
+The copy of an email never holds a working private link: the keys in links to a password reset, a guest's order or a paid download
+are replaced with `hidden` before it is stored (`EmailCopy`). It is shown in a frame that runs no scripts, only to someone with the
+*Email log* permission, and deleting a shop customer empties the copies of the emails sent to them. Database backups hold the
+copies the log had when they were made.
 
 MCP clients that registered and never made a connection are removed after a week, a bad MCP token writes one warning per
 address a minute rather than one per request, and a replaced refresh token used again after its minute of grace ends its

@@ -57,6 +57,35 @@ final class LogAdmin
         ] + $paging['view'];
     }
 
+    /**
+     * One email of the log: who it was from and to, how the provider took it, and the copy of what it said.
+     *
+     * @param array<string, mixed> $get its id, and the list's filters and page to go back to
+     * @param int $keptDays how long the site keeps what emails say
+     * @return array<string, mixed>|null null when there is no such email
+     */
+    public function emailEntry(array $get, int $keptDays): ?array
+    {
+        $email = $this->email->find((int)($get['id'] ?? 0));
+        if ($email === null) {
+            return null;
+        }
+        $context = json_decode((string)($email['context_json'] ?? ''), true);
+        $files = json_decode((string)($email['attachments_json'] ?? ''), true);
+        $back = array_filter(self::filters($get, ['status', 'provider', 'recipient', 'date_from', 'date_to', 'q', 'page', 'per_page']), static fn(string $v): bool => $v !== '');
+        return [
+            'title' => (string)$email['subject'] !== '' ? (string)$email['subject'] : 'Email',
+            'email' => $email,
+            'info' => is_array($context) ? $context : [],
+            'attachments' => is_array($files) ? $files : [],
+            'kept' => $email['body_text'] !== null,
+            'kept_days' => $keptDays,
+            'back' => $back,
+            'admin_section' => 'email_logs',
+            'current_type' => 'pages',
+        ];
+    }
+
     /** Empties the activity log, then records who cleared it, so the trail starts with that; how many entries went is returned. */
     public function clearActivity(): int
     {

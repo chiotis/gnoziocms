@@ -1,4 +1,4 @@
-import re, sys
+import re, socketserver, sqlite3, sys, threading
 sys.path.insert(0, '.')
 from client import Client, has_field
 
@@ -45,6 +45,53 @@ st, _, html = root.get('/admin/activity-logs?cleared=' + (m.group(1) if m else '
 check('what is left is the entry saying who cleared it', 'Cleared ' in html and 'activity_logs.clear' in html and 'Activity logs cleared.' in html, st)
 st, _, _ = ed.request('/admin/activity-logs', data=[('_csrf', token(ed)), ('activity_log_action', 'clear')])
 check('an editor cannot clear it', st in (302, 403) and root.get('/admin/activity-logs')[2].count('Activity logs cleared.') >= 1, st)
+
+# ---- one email: sent through a small SMTP server here, then opened from the log
+class Smtp(socketserver.StreamRequestHandler):
+    timeout = 10
+    def handle(self):
+        say = lambda line: self.wfile.write((line + '\r\n').encode())
+        say('220 test')
+        while True:
+            line = self.rfile.readline().decode(errors='replace').strip()
+            if not line or line == 'QUIT':
+                if line: say('221 bye')
+                return
+            if line == 'DATA':
+                say('354 go on')
+                while self.rfile.readline() not in (b'.\r\n', b''): pass
+                say('250 2.0.0 Ok: queued as TEST42')
+            else:
+                say('250 ok')
+smtp = socketserver.ThreadingTCPServer(('127.0.0.1', 0), Smtp); smtp.daemon_threads = True
+threading.Thread(target=smtp.serve_forever, daemon=True).start()
+def db(query, args=()):
+    c = sqlite3.connect('app/storage/db/app.sqlite', timeout=10)
+    c.row_factory = sqlite3.Row
+    rows = [dict(r) for r in c.execute(query, args)]
+    c.commit(); c.close()
+    return rows
+root.submit('/admin/settings', has_field('mail_driver'), {'mail_driver': 'smtp', 'mail_from': 'site@example.test', 'smtp_host': '127.0.0.1', 'smtp_port': str(smtp.server_address[1]), 'smtp_encryption': '', 'smtp_username': '', 'test_email_to': 'ada@example.test'}, button=('send_test', '1'))
+rows = db("select * from email_logs where recipient = 'ada@example.test'")
+check('an email is logged with what it said', len(rows) == 1 and rows[0]['status'] == 'sent' and rows[0]['body_text'] == 'This is a test email from GnozioCMS.', rows)
+one = rows[0]['id'] if rows else 0
+st, _, html = root.get('/admin/email-logs?status=sent')
+check('its row opens it, and keeps the filters', f'email-logs?id={one}&amp;status=sent' in html, st)
+st, _, html = root.get(f'/admin/email-logs?id={one}&status=sent')
+check('its page: the text, the provider\'s answer, the message ID, the way back', st == 200 and 'This is a test email from GnozioCMS.' in html and 'queued as TEST42' in html and re.search(r'data-copy="[0-9a-f]{24}@example\.test"', html) is not None and 'email-logs?status=sent"' in html, st)
+check('text only: no frame', '<iframe' not in html and 'data-tab="preview"' not in html)
+db("update email_logs set body_html = '<html><head></head><body><p>Hello</p><script>alert(1)</script></body></html>' where id = ?", (one,))
+st, _, html = root.get(f'/admin/email-logs?id={one}')
+check('with HTML: a preview in a frame that may run nothing, and its source', '<iframe' in html and 'data-tab="source"' in html and 'allow-scripts' not in html and '&lt;script&gt;alert(1)' in html, st)
+st, hdr, page = root.get(f'/admin/email-logs?id={one}&part=html')
+csp = hdr.get('Content-Security-Policy') or ''
+check('the frame gets the email alone, with scripts refused', st == 200 and '<p>Hello</p>' in page and "default-src 'none'" in csp and 'sandbox' in csp and 'allow-scripts' not in csp and hdr.get('X-Frame-Options') == 'SAMEORIGIN', (st, csp))
+check('an unknown email goes back to the list', root.get('/admin/email-logs?id=99999')[0] in (302, 303))
+for path in (f'/admin/email-logs?id={one}', f'/admin/email-logs?id={one}&part=html'):
+    check('not for an editor, nor a visitor', ed.get(path)[0] in (302, 403) and Client().get(path)[0] in (302, 303, 403))
+db('update email_logs set body_text = null, body_html = null where id = ?', (one,))
+st, _, html = root.get(f'/admin/email-logs?id={one}')
+check('when its copy is gone the page says so', st == 200 and 'No copy of this email' in html and '<iframe' not in html, st)
 
 # people without the permissions see neither the entry nor the tabs
 st, _, html = ed.get('/admin')
