@@ -566,8 +566,9 @@ final class ShopCheckout
 
     /**
      * Before an order is let go for not being paid in time, a provider that can be asked (Cardlink, whose answer comes only with
-     * the customer's browser) is asked about the payment it started: true when it was paid after all, or when the provider could
-     * not be asked (it is asked again ten minutes later, for six hours at most, and then the order is let go).
+     * the customer's browser) is asked about the payment it started: true when it was paid after all, when the provider could not be
+     * asked (it is asked again ten minutes later, for six hours at most, and then the order is let go), or when the bank says the
+     * payment is still going on (asked again the same way, until an hour after that payment began).
      *
      * @param array<string, mixed> $order
      */
@@ -579,6 +580,7 @@ final class ShopCheckout
         }
         $settings = $this->settings->all()['payments'][$provider->id()] ?? [];
         $giveUp = time() > (int)$order['reserve_until'] + 6 * 3600;
+        $waiting = false;
         foreach ($this->payments->forOrder((int)$order['id']) as $payment) {
             if ($payment['status'] !== ShopPayments::STARTED) {
                 continue;
@@ -598,8 +600,15 @@ final class ShopCheckout
             if (in_array($result['outcome'], ['paid', 'already', 'authorized'], true)) {
                 return true;
             }
+            if (!empty($tx['in_progress'])) {
+                if (time() < (int)$payment['created_at'] + Payments\Cardlink::IN_PROGRESS_FOR) {
+                    $waiting = true; // The order's other payments are still asked about.
+                    continue;
+                }
+                $this->orders->addEvent((int)$order['id'], 'payment', 'The bank still has no final word on the payment (status ' . mb_substr((string)$tx['status'], 0, 40) . '); check it in the bank\'s back office.', 'system');
+            }
         }
-        return false;
+        return $waiting;
     }
 
     public function expire(): int

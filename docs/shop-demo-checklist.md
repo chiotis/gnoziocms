@@ -92,6 +92,10 @@ Payments:
 - [ ] **Closed browser:** pay, close the tab before coming back. After the hold runs out, cron's status check finds the payment
       and the order is *paid* (the timeline says so). The paid email does not go by itself in this case: resend it from the order.
 - [ ] Installments: `100 = 3`, an order above €100 → the site asks how many, the bank shows the plan.
+- [ ] IRIS (an amount not ending in 8 or 9): the QR code pays by itself within two minutes; the order is *paid*, says IRIS, and
+      offers no refund through Cardlink.
+- [ ] Ask the acquirer to turn on, for the live Merchant ID too, the **XML channel** (Check connection, refunds, the closed-browser
+      check) and **background confirmation** (a copy of each answer from the bank's server to the same return address).
 - [ ] **Same day:** refund the whole of a payment → it is voided (a cancel), the order *refunded*.
 - [ ] **Next day:** refund half of a settled payment → *partially refunded*; the back office shows it.
 

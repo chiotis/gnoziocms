@@ -103,7 +103,7 @@ final class ShopAdmin
             'lines' => array_map(static fn(array $l): array => $l + ['unit' => ShopMoney::format($l['unit_cents'], 'en'), 'total' => ShopMoney::format($l['total_cents'], 'en')], $lines),
             'events' => $this->shop->orders()->events($id),
             'downloads' => $this->shop->downloads()->forOrder($id),
-            'payments' => array_map(static fn(array $p): array => $p + ['amount' => ShopMoney::format($p['amount_cents'], 'en'), 'refunded' => ShopMoney::format($p['refunded_cents'], 'en'), 'left' => ShopMoney::plain($p['amount_cents'] - $p['refunded_cents'])], $this->shop->payments()->forOrder($id)),
+            'payments' => array_map(static fn(array $p): array => $p + ['amount' => ShopMoney::format($p['amount_cents'], 'en'), 'refunded' => ShopMoney::format($p['refunded_cents'], 'en'), 'left' => ShopMoney::plain($p['amount_cents'] - $p['refunded_cents']), 'no_refund' => ShopPayments::cardlinkIris($p)], $this->shop->payments()->forOrder($id)),
             'next' => array_intersect_key(ShopOrders::STATUSES, array_flip(ShopOrders::NEXT[$order['status']] ?? [])),
             'customer' => $customer,
             'instructions' => $provider !== null ? $provider->instructions(is_array($this->shop->settings()->all()['payments'][$order['payment_method']] ?? null) ? $this->shop->settings()->all()['payments'][$order['payment_method']] : []) : [],
@@ -188,6 +188,9 @@ final class ShopAdmin
         $payment = $this->shop->payments()->paidFor((int)$order['id']);
         if ($payment === null || !in_array($payment['provider'], [Payments\VivaWallet::ID, Payments\Cardlink::ID], true)) {
             return ['ok' => false, 'message' => 'This order was not paid through a provider; mark it refunded once the money is back.'];
+        }
+        if (ShopPayments::cardlinkIris($payment)) {
+            return ['ok' => false, 'message' => 'Cardlink cannot refund an IRIS payment. Send the money back by bank transfer, then mark the order refunded.'];
         }
         $left = (int)$payment['amount_cents'] - (int)$payment['refunded_cents'];
         $cents = trim($amount) === '' ? $left : (ShopMoney::cents($amount) ?? 0);

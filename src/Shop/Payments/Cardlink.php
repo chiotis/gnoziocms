@@ -21,8 +21,9 @@ use GnozioCMS\Shop\ShopSecrets;
  * the result back to /_shop/pay/cardlink/confirm or /cancel, signed the same way over the fields in the order they came; nothing
  * is believed before that digest is checked, and the amount must be the order's.
  *
- * Cardlink calls no address of its own: a payment whose answer never came is asked about with the XML API's StatusRequest
- * (/vpos/xmlpayvpos) before the order is let go (ChecksPayments). Refunds use the same API: RefundRequest, or on the day of the
+ * Where the acquirer has turned on "background confirmation" for the merchant, its server posts a copy of the answer to the same
+ * address within two minutes; it is read like the first one, and a second copy changes nothing. A payment whose answer never came
+ * is asked about with the XML API's StatusRequest (/vpos/xmlpayvpos) before the order is let go (ChecksPayments). Refunds use the same API: RefundRequest, or on the day of the
  * payment a CancelRequest (a void) when a refund is not yet possible. An XML answer is believed as far as it can be: a status
  * only with its Digest checked and, when it names one, the site's Merchant ID; the bank's own "no such order" lets an order go;
  * anything else (an error, an empty answer, a wrong digest) is "could not ask", and the order waits to be asked again.
@@ -40,6 +41,11 @@ final class Cardlink implements PaymentProvider, ChecksPayments
     ];
     public const PAID = ['CAPTURED'];
     public const FAILED = ['CANCELED', 'REFUSED', 'REFUSEDRISK', 'ERROR'];
+    /**
+     * How long after it began a payment the bank says is still going on keeps its order: IRIS gives the customer 30 minutes in
+     * their bank's app, and the bank then asks once more by itself.
+     */
+    public const IN_PROGRESS_FOR = 3600;
     /** Fields of an answer that its digest does not cover (the loyalty "bonus" ones have their own). */
     private const NOT_SIGNED = ['_charset_', 'digest', 'submitButton', 'xlsbonusadjamt', 'xlsbonustxid', 'xlsbonusstatus', 'xlsbonusdetails', 'xlsbonusdigest'];
     /**
@@ -300,7 +306,8 @@ final class Cardlink implements PaymentProvider, ChecksPayments
      * Asked by order id, the bank lists every transaction of it (the payment, then any capture, refund or void). Only the ones for
      * this order id are read (audit of 2026-12: a signed answer about another order pays nothing); a payment is believed paid
      * when one of them is a CAPTURED payment or capture in euros, with the amount checked by ShopCheckout::confirm(). Money given
-     * back since, or two payments in it, are said, not believed.
+     * back since, or two payments in it, are said, not believed. in_progress: the bank has no final word yet (the customer is on
+     * its page, in 3-D Secure or in their bank's app for IRIS), so the order is not to be let go.
      *
      * @return array<string, mixed>
      */
@@ -412,13 +419,20 @@ final class Cardlink implements PaymentProvider, ChecksPayments
                 'note' => $notes !== [] ? 'Check it in the bank\'s back office: ' . implode('; ', $notes) . '.' : '',
             ] + $none;
         }
-        $status = $statuses[0];
+        $open = array_values(array_filter($statuses, static fn(string $s): bool => !self::ended($s)));
         return [
             'ok' => true,
             'paid' => false,
-            'failed' => array_diff($statuses, self::FAILED) === [],
-            'status' => $status,
+            'failed' => $open === [],
+            'in_progress' => $open !== [],
+            'status' => $open[0] ?? $statuses[0],
         ] + $none;
+    }
+
+    /** Whether a status the XML API gives is the end of a payment that did not go through: failed, or its time ran out. */
+    private static function ended(string $status): bool
+    {
+        return in_array($status, self::FAILED, true) || $status === 'CANCELLED' || str_ends_with($status, 'TIMEDOUT') || str_ends_with($status, '-EXPIRED');
     }
 
     /**
@@ -657,7 +671,8 @@ final class Cardlink implements PaymentProvider, ChecksPayments
         if (isset($data['ErrorMessage']) || isset($data['ErrorCode'])) {
             return 'Cardlink refused it: ' . mb_substr((string)($data['ErrorMessage'] ?? $data['Description'] ?? $data['ErrorCode']), 0, 160);
         }
-        if (in_array($status, ['CAPTURED', 'REFUNDED', 'REFUNDEDPARTIALLY', 'CANCELED', 'REVERSED', 'APPROVED', 'SUCCESS'], true)) {
+        // AUTHORIZED is how the bank answers a void it made ("OK, AUTHORIZED response code 00" in Cardlink's CancelResponse sample).
+        if (in_array($status, ['CAPTURED', 'AUTHORIZED', 'REFUNDED', 'REFUNDEDPARTIALLY', 'CANCELED', 'REVERSED', 'VOID', 'APPROVED', 'SUCCESS'], true)) {
             return '';
         }
         return 'Cardlink answered ' . ($status !== '' ? $status : 'without a status') . (isset($data['Description']) ? ': ' . mb_substr((string)$data['Description'], 0, 160) : '') . '.';
