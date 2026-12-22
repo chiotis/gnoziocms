@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.360 — 2026-12-22 — Email log: a full preview of each email
+- **Logs > Email:** an email opens on its own page. It shows the message as it arrived, at a desktop's or a phone's width, with its plain text and HTML source, and how it was delivered: the provider's answer, the message ID, every address, the attachments' names, and the reason when it failed. The search also reads what emails say.
+- **Privacy:** the keys in private links (password reset, a guest's order, a download) are hidden in the log's copy, and the preview runs no scripts. The copy is kept 30 days (`retention: email_content_days` in `settings.yaml`, `0` keeps none) and the row 90 as before. Deleting a shop customer empties the copies of the emails sent to them.
+- Emails sent before this version have no copy to show.
+- Tests: `email-copy`, `log-retention` (unit), `logs`, `shop_emails` (HTTP).
+
 ## 0.1.359 — 2026-12-22 — MCP: nginx block for the /mcp discovery address
 - **Admin > MCP:** the warning shown when ChatGPT cannot connect now has a second nginx block, for `/.well-known/oauth-protected-resource/mcp`. On CloudPanel, whose server block on port 443 passes pages on instead of running PHP, the first block alone left that address answering 404. Where the first block is already in the vhost, add only the second.
 - The installer and `docs/mcp.md` show the same two blocks.
