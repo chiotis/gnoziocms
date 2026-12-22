@@ -48,10 +48,14 @@
       </dl>
       <div hidden class="border-t border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-900" data-mcp-nginx>
         <p class="font-semibold">ChatGPT cannot connect until the web server is changed</p>
-        <p class="mt-1">The web server answers the addresses marked ✗ above itself, without the site, or not as JSON. Claude and Codex connect anyway; ChatGPT stops at "Couldn't discover OAuth settings". On nginx add this block before the <code>location ~ /.well-known</code> block (CloudPanel: the site's Vhost tab, in the server block on port 443), save, and open this screen again:</p>
+        <p class="mt-1">The web server answers the addresses marked ✗ above itself, without the site, or not as JSON. Claude and Codex connect anyway; ChatGPT stops at "Couldn't discover OAuth settings". On nginx add these two blocks before the <code>location ~ /.well-known</code> block (CloudPanel: the site's Vhost tab, in the server block on port 443), save, and open this screen again. If the first block is already there, add only the second: it answers the address that ends in <code>/mcp</code>.</p>
         <pre class="mt-2 overflow-x-auto rounded border border-amber-200 bg-white px-3 py-2 font-mono text-[11px] text-slate-800" data-mcp-nginx-block>location ^~ /.well-known/oauth- {
     default_type application/json;
     try_files $uri /index.php?$query_string;
+}
+location = /.well-known/oauth-protected-resource/mcp {
+    default_type application/json;
+    try_files /.well-known/oauth-protected-resource /index.php?$query_string;
 }</pre>
         <p class="mt-2">Without access to the server's settings, behind Cloudflare: Rules &gt; Transform Rules &gt; Modify Response Header, for paths that start with <code>/.well-known/oauth-</code>, set <code>Content-Type</code> to <code>application/json</code>. More in docs/mcp.md.</p>
       </div>

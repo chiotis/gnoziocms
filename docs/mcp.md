@@ -8,18 +8,22 @@ GnozioCMS has an MCP server, so an AI assistant (Claude, ChatGPT) or a job of th
 
 While MCP is on, the two discovery documents are also written as files, `public/.well-known/oauth-protected-resource` and `public/.well-known/oauth-authorization-server` (with a `.htaccess` that gives them their JSON type on Apache), and they are removed when it is turned off. A web server that answers `/.well-known/` itself, as nginx panels such as CloudPanel do for certificates, then serves them without the site. Each visit of the screen writes them again if the site's address changed.
 
-That is enough for Claude and Codex, but not for ChatGPT: nginx sends a file without an extension as `application/octet-stream`, and ChatGPT refuses discovery documents that are not `application/json` ("Couldn't discover OAuth settings"). On nginx add this block before its `location ~ /.well-known` (in CloudPanel: the site's Vhost tab); it gives the files their type, and passes the addresses to the site when there are no files:
+That is enough for Claude and Codex, but not for ChatGPT: nginx sends a file without an extension as `application/octet-stream`, and ChatGPT refuses discovery documents that are not `application/json` ("Couldn't discover OAuth settings"). On nginx add these two blocks before its `location ~ /.well-known` (in CloudPanel: the site's Vhost tab). The first gives the files their type, and passes the addresses to the site when there are no files. The second answers the `/mcp` form of the protected resource, which has no file of its own, from the same file: where the block on port 443 has no PHP and passes pages on with `proxy_pass` (CloudPanel), `/index.php` would reach the site as the address `/index.php` and answer 404.
 
 ```nginx
 location ^~ /.well-known/oauth- {
     default_type application/json;
     try_files $uri /index.php?$query_string;
 }
+location = /.well-known/oauth-protected-resource/mcp {
+    default_type application/json;
+    try_files /.well-known/oauth-protected-resource /index.php?$query_string;
+}
 ```
 
-The installer checks this on nginx once `public/` is the document root and shows the block when it is missing (optional: Continue anyway). It also ends with the block as its last instruction, before the admin opens, unless it saw nginx send JSON or the server is Apache or LiteSpeed (which read the `.htaccess`). Behind Varnish or a tunnel its own check often cannot reach the site, so the closing note is what reminds you.
+The installer checks this on nginx once `public/` is the document root and shows the blocks when the type is missing (optional: Continue anyway). It also ends with the blocks as its last instruction, before the admin opens, unless it saw nginx send JSON or the server is Apache or LiteSpeed (which read the `.htaccess`). Behind Varnish or a tunnel its own check often cannot reach the site, so the closing note is what reminds you.
 
-Admin > MCP checks it too: while MCP is on, the screen asks for the two documents and the `/mcp` form of the protected resource from the browser, marks each one that does not answer or is not sent as `application/json`, and then shows this block (and the Cloudflare rule below) under Server.
+Admin > MCP checks it too: while MCP is on, the screen asks for the two documents and the `/mcp` form of the protected resource from the browser, marks each one that does not answer or is not sent as `application/json`, and then shows these blocks (and the Cloudflare rule below) under Server.
 
 Without access to the vhost, behind Cloudflare: Rules > Transform Rules > Modify Response Header, for `starts_with(http.request.uri.path, "/.well-known/oauth-")`, set `Content-Type` to `application/json`.
 
