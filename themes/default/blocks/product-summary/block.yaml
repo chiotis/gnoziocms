@@ -27,4 +27,4 @@ fields:
     type: text
     label: Add to cart button label
     placeholder: Add to cart
-    help: 'Leave it empty for the usual words in each language (Add to cart, Στο καλάθι). A language with its own set of blocks can have its own label.'
+    help: 'Leave it empty for the usual words in each language (Add to cart, Στο καλάθι). With nothing left in stock the button says Sold out instead. A language with its own set of blocks can have its own label.'

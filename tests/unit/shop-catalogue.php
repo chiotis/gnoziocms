@@ -147,15 +147,16 @@ $summaryLang = 'el';
 $summaryTwig->addFunction(new Twig\TwigFunction('t', function (string $k, ?string $f = null) use (&$summaryLang, $themeWords): string { return (string)($themeWords[$summaryLang][$k] ?? $f ?? $k); }));
 $summaryTwig->addFunction(new Twig\TwigFunction('url', fn(string $p): string => '/' . ltrim($p, '/')));
 $summaryTwig->addFunction(new Twig\TwigFunction('taxonomy_url', fn(string $tax, string $id, string $prefix = ''): string => "/$prefix$tax/$id"));
-$addButton = function (array $values, string $lang) use ($summaryTwig, $catalogue, $content, &$summaryLang): string {
+$addButton = function (array $values, string $lang, string $slug = 'cuff') use ($summaryTwig, $catalogue, $content, &$summaryLang): string {
     $summaryLang = $lang;
-    $item = $content()->find('products', 'cuff', $lang) ?? $content()->find('products', 'cuff', 'el');
+    $item = $content()->find('products', $slug, $lang) ?? $content()->find('products', $slug, 'el');
     $html = $summaryTwig->render('block.twig', ['block' => $catalogue->blockData('product-summary', $values, ['lang' => $lang, 'item' => $item]), 'lang' => $lang, 'lang_prefix' => $lang === 'el' ? '' : "$lang/"]);
     return preg_match('/<button class="btn btn-primary product-add"[^>]*data-add-label="([^"]*)"[^>]*>([^<]*)<\/button>/', $html, $m) === 1 ? $m[1] . '|' . $m[2] : 'no button';
 };
 check('without a label of its own, the button says Add to cart in the page\'s language', [$addButton([], 'el'), $addButton([], 'en'), $addButton(['button_label' => '   '], 'en')], ['Στο καλάθι|Στο καλάθι', 'Add to cart|Add to cart', 'Add to cart|Add to cart']);
 check('the block\'s own label is on the button and is what the script puts back after adding', [$addButton(['button_label' => ' Buy now '], 'en'), $addButton(['button_label' => 'Αγορά'], 'el')], ['Buy now|Buy now', 'Αγορά|Αγορά']);
 check('the label is escaped', $addButton(['button_label' => '<b>"Buy"</b>'], 'en'), '&lt;b&gt;&quot;Buy&quot;&lt;/b&gt;|&lt;b&gt;&quot;Buy&quot;&lt;/b&gt;');
+check('a sold-out product says so on the button, in the page\'s language, whatever the block\'s own label', [$addButton([], 'el', 'ring'), $addButton(['button_label' => 'Buy now'], 'en', 'ring')], ['Στο καλάθι|Εξαντλήθηκε', 'Buy now|Sold out']);
 check('the Product summary offers the label as a field', $on->get('product-summary')['fields']['button_label']['type'] ?? null, 'text');
 
 // ---- Shop settings
