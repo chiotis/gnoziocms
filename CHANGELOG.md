@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.359 — 2026-12-22 — MCP: nginx block for the /mcp discovery address
+- **Admin > MCP:** the warning shown when ChatGPT cannot connect now has a second nginx block, for `/.well-known/oauth-protected-resource/mcp`. On CloudPanel, whose server block on port 443 passes pages on instead of running PHP, the first block alone left that address answering 404. Where the first block is already in the vhost, add only the second.
+- The installer and `docs/mcp.md` show the same two blocks.
+- Tests: `mcp_oauth` (HTTP).
+
 ## 0.1.358 — 2026-12-22 — Cardlink: same-day refunds and slow IRIS payments
 From a comparison with Cardlink's documentation and its WooCommerce plugin 1.1.3.
 - **Same-day refunds:** a payment refunded on its own day is voided, and the bank answers a void it made with the status AUTHORIZED. The shop read that as a refusal and said the refund failed although the money went back; it now records the refund.
