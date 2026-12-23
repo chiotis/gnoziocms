@@ -5,7 +5,7 @@ subject in the preview, the test, and an order's email sent with its HTML part.
 """
 import json, os, re, sqlite3, sys
 sys.path.insert(0, '.')
-from client import Client, has_field, BASE
+from client import Client, has_field, mail_server, BASE
 
 fails = []
 def check(label, ok, detail=''):
@@ -83,6 +83,10 @@ view_key = db('select view_key from shop_orders order by id desc limit 1')[0][0]
 check('the log keeps it without the order\'s key', 'key=hidden' in kept[1] and 'key=hidden' in kept[2] and view_key not in kept[1] + kept[2], kept[1])
 st, hdr, page = root.get('/admin/email-logs?id=%d&part=html' % kept[0])
 check('and shows it as it arrived', st == 200 and number in page and '#b4532a' in page, st)
+port, mailbox = mail_server()
+root.submit('/admin/settings', has_field('mail_driver'), {'mail_driver': 'smtp', 'mail_from': 'shop@example.test', 'smtp_host': '127.0.0.1', 'smtp_port': str(port), 'smtp_encryption': '', 'smtp_user': ''})
+st, hdr, _ = root.submit('/admin/email-logs?id=%d' % kept[0], lambda f: ['email_log_action', 'send_again'] in [list(x) for x in f['fields']])
+check('sent again, its link has the order\'s key back', 'again=ok' in (hdr.get('Location') or '') and len(mailbox) == 1 and 'key=' + view_key in mailbox[0] and 'key=hidden' not in mailbox[0] and '<shop@example.test>' in mailbox[0], (hdr.get('Location'), mailbox[:1]))
 root.submit('/admin/shop-settings?tab=emails', has_field('emails[accent]'), {}, drop=['emails[html]'])
 pub.request('/_shop/cart', data={'product': 'ring00000000000e', 'quantity': '1'}, headers={'Origin': BASE, 'Accept': 'application/json'})
 pub.submit('/checkout', has_field('email'), form, button=('place', '1'))

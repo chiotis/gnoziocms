@@ -71,7 +71,7 @@ $again = function (string $name, callable $before) use ($open, $dir): SystemData
     foreach (['imported_at', 'past_orders', 'expires_at'] as $column) {
         $pdo->exec("ALTER TABLE shop_customers DROP COLUMN $column");
     }
-    $pdo->exec("DELETE FROM schema_migrations WHERE version = '202612230001_shop_customer_origin'");
+    $pdo->exec("DELETE FROM schema_migrations WHERE version = '202612230002_shop_customer_origin'");
     $before($pdo);
     unset($pdo, $db);
     return $open($name);

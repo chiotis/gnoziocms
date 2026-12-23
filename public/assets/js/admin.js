@@ -318,6 +318,10 @@
     var modal = ensureConfirmModal();
     modal.querySelector('[data-confirm-message]').textContent = source.getAttribute('data-confirm') || 'Are you sure?';
     modal.querySelector('[data-confirm-accept]').textContent = source.getAttribute('data-confirm-button') || 'Confirm';
+    // Red is for what cannot be undone; data-confirm-tone="primary" asks in blue.
+    var primary = source.getAttribute('data-confirm-tone') === 'primary';
+    ['bg-red-600', 'hover:bg-red-700'].forEach(function (c) { modal.querySelector('[data-confirm-accept]').classList.toggle(c, !primary); });
+    ['bg-blue-600', 'hover:bg-blue-700'].forEach(function (c) { modal.querySelector('[data-confirm-accept]').classList.toggle(c, primary); });
     openModal('admin-confirm-modal');
     modal.querySelector('[data-confirm-accept]').focus();
   }

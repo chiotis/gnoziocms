@@ -31,9 +31,9 @@ final class EmailLogRepository
 
         $stmt = $this->pdo()->prepare(
             'INSERT INTO email_logs
-                (recipient, subject, status, provider, error_message, context_json, created_at, body_text, body_html, attachments_json)
+                (recipient, subject, status, provider, error_message, context_json, created_at, body_text, body_html, attachments_json, sealed, resend_of)
              VALUES
-                (:recipient, :subject, :status, :provider, :error_message, :context_json, :created_at, :body_text, :body_html, :attachments_json)'
+                (:recipient, :subject, :status, :provider, :error_message, :context_json, :created_at, :body_text, :body_html, :attachments_json, :sealed, :resend_of)'
         );
         $stmt->execute([
             'recipient' => trim((string)($data['recipient'] ?? '')),
@@ -47,6 +47,8 @@ final class EmailLogRepository
             'body_text' => isset($data['body_text']) ? (string)$data['body_text'] : null,
             'body_html' => isset($data['body_html']) ? (string)$data['body_html'] : null,
             'attachments_json' => !empty($data['attachments']) ? json_encode($data['attachments'], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_PARTIAL_OUTPUT_ON_ERROR) : null,
+            'sealed' => isset($data['sealed']) ? (string)$data['sealed'] : null,
+            'resend_of' => (int)($data['resend_of'] ?? 0) > 0 ? (int)$data['resend_of'] : null,
         ]);
 
         return (int)$this->pdo()->lastInsertId();
@@ -86,13 +88,21 @@ final class EmailLogRepository
         return $stmt->fetch() ?: null;
     }
 
+    /** The times an email was sent again, newest first. @return list<array<string, mixed>> */
+    public function resends(int $id): array
+    {
+        $stmt = $this->pdo()->prepare('SELECT ' . self::LIST_COLUMNS . ' FROM email_logs WHERE resend_of = :id ORDER BY id DESC LIMIT 20');
+        $stmt->execute(['id' => $id]);
+        return $stmt->fetchAll();
+    }
+
     /** Empties the kept content of the emails sent to an address (someone's right to be forgotten); the rows stay until their time. */
     public function forgetContent(string $recipient): int
     {
         if (trim($recipient) === '' || !$this->database->isAvailable()) {
             return 0;
         }
-        $stmt = $this->pdo()->prepare('UPDATE email_logs SET body_text = NULL, body_html = NULL, attachments_json = NULL WHERE LOWER(recipient) = LOWER(:recipient) AND body_text IS NOT NULL');
+        $stmt = $this->pdo()->prepare('UPDATE email_logs SET body_text = NULL, body_html = NULL, attachments_json = NULL, sealed = NULL WHERE LOWER(recipient) = LOWER(:recipient) AND body_text IS NOT NULL');
         $stmt->execute(['recipient' => trim($recipient)]);
         return $stmt->rowCount();
     }

@@ -311,7 +311,9 @@ retention:
 ```
 
 The copy of an email never holds a working private link: the keys in links to a password reset, a guest's order or a paid download
-are replaced with `hidden` before it is stored (`EmailCopy`). It is shown in a frame that runs no scripts, only to someone with the
+are replaced with `hidden` before it is stored (`EmailCopy`). So that it can be sent again (**Send again**), an email that had such links or attachments also keeps its original
+encrypted with the site's key (`SecretBox`, `storage/key`, in no backup). The original is only ever sent, to the addresses it
+went to, never shown (`EmailResend`), and goes when the copy goes. The copy is shown in a frame that runs no scripts, only to someone with the
 *Email log* permission, and deleting a shop customer empties the copies of the emails sent to them. Database backups hold the
 copies the log had when they were made.
 

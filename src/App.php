@@ -49,6 +49,9 @@ final class App
     private ?ContentEditor $contentEditor = null;
     private ActivityLogRepository $activityLogs;
     private EmailLogRepository $emailLogs;
+    private ?EmailResend $emailResendService = null;
+    /** The email log's row of the last email sent in this request. */
+    private int $lastEmailLogId = 0;
     private NotificationRepository $notifications;
     private BackupRunRepository $backupRuns;
     private LoginThrottle $loginThrottle;
@@ -677,7 +680,8 @@ final class App
         return $this->logAdminService ??= new LogAdmin(
             $this->activityLogs,
             $this->emailLogs,
-            fn(string $action, string $level, ?string $type, ?string $id, string $message, array $context) => $this->logActivity($action, $level, $type, $id, $message, $context)
+            fn(string $action, string $level, ?string $type, ?string $id, string $message, array $context) => $this->logActivity($action, $level, $type, $id, $message, $context),
+            $this->emailResend()
         );
     }
 
@@ -2158,6 +2162,13 @@ final class App
     {
         if ($_SERVER['REQUEST_METHOD'] === 'POST' && trim((string)($_POST['email_log_action'] ?? '')) === 'clear') {
             $this->redirect('/admin/email-logs?cleared=' . $this->logAdmin()->clearEmail());
+            return;
+        }
+        if ($_SERVER['REQUEST_METHOD'] === 'POST' && trim((string)($_POST['email_log_action'] ?? '')) === 'send_again') {
+            $this->redirect($this->logAdmin()->sendAgain((int)($_POST['id'] ?? 0), (string)($this->settings['forms']['notifications']['from'] ?? ''), function (string $to, string $subject, string $text, array $headers, array $files, ?string $html, int $of): array {
+                $ok = $this->sendEmailMessage($to, $subject, $text, $headers, $files, $html, $of);
+                return ['ok' => $ok, 'id' => $this->lastEmailLogId];
+            }));
             return;
         }
         if (isset($_GET['id'])) {
@@ -5390,7 +5401,8 @@ final class App
     private function logEmailAttempt(string $to, string $subject, string $provider, bool $ok, string $error = '', array $context = [], array $copy = []): void
     {
         try {
-            $this->emailLogs->record($copy + [
+            $this->lastEmailLogId = 0;
+            $this->lastEmailLogId = $this->emailLogs->record($copy + [
                 'recipient' => $to,
                 'subject' => $subject,
                 'status' => $ok ? 'sent' : 'failed',
@@ -6207,11 +6219,16 @@ final class App
     }
 
     /** @param array<int, array{path: string, name: string, mime: string}> $attachments */
-    private function sendEmailMessage(string $to, string $subject, string $body, array $headers, array $attachments = [], ?string $html = null): bool
+    private function sendEmailMessage(string $to, string $subject, string $body, array $headers, array $attachments = [], ?string $html = null, int $resendOf = 0): bool
     {
         $started = microtime(true);
         $result = $this->mailer()->send($to, $subject, $body, $headers, $attachments, $html);
         $took = (int)round((microtime(true) - $started) * 1000);
+        $copy = [];
+        if (LogRetention::days($this->settings)['email_content_days'] > 0) {
+            $copy = EmailCopy::of($body, $html, $attachments);
+            $copy['sealed'] = $this->emailResend()->seal($body, $html, $copy, $attachments);
+        }
         $this->logEmailAttempt($to, $subject, $result['provider'], $result['ok'], $result['error'], [
             'driver_setting' => (string)($this->settings['forms']['notifications']['driver'] ?? ''),
             'from' => (string)($headers['From'] ?? ''),
@@ -6223,8 +6240,13 @@ final class App
             'message_id' => $result['message_id'],
             'response' => $result['response'],
             'took_ms' => $took,
-        ], LogRetention::days($this->settings)['email_content_days'] > 0 ? EmailCopy::of($body, $html, $attachments) : []);
+        ], $copy + ['resend_of' => $resendOf]);
         return $result['ok'];
+    }
+
+    private function emailResend(): EmailResend
+    {
+        return $this->emailResendService ??= new EmailResend($this->secretBox(), $this->basePath, fn(int $id): bool => $this->shopController()->services()->downloads()->works($id));
     }
 
     private function applyShortcodes(string $html, string $lang, string $currentPath): string

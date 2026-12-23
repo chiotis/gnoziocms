@@ -253,7 +253,7 @@ final class PermissionService
             'imports.manage' => $c('Data', 'Import content', 'Bulk-creates and overwrites content from CSV files.', 'sensitive'),
             'exports.manage' => $c('Data', 'Export content and forms', 'Downloads content and visitors\' form data in bulk.', 'sensitive'),
             'activity.manage' => $c('Data', 'Activity log', 'Sees who did what, including IP addresses.', 'sensitive'),
-            'email_logs.manage' => $c('Data', 'Email log', 'Reads the emails the site sent, which can hold personal data.', 'sensitive'),
+            'email_logs.manage' => $c('Data', 'Email log', 'Reads the emails the site sent, which can hold personal data, and sends one again to the people it went to.', 'sensitive'),
             'notifications.manage' => $c('Data', 'System notifications', 'Sees and dismisses warnings about the site itself.'),
             'backups.manage' => $c('System', 'Backups', 'Creates and downloads backups, which contain everything including user accounts.', 'sensitive'),
             'updates.manage' => $c('System', 'Updates', 'Installs new versions of the software.', 'critical'),

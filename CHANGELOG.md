@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.1.362 — 2026-12-23 — Fake customer accounts and form spam
+- **Shop > Customers:** filters for accounts that never ordered, never signed in or are not confirmed, and bulk delete: the ticked ones, or all that match. An account with an order or a subscription is always left alone.
+- **WooCommerce import:** says how many customers never ordered and can leave them out (`--only-customers-with-orders` in the command). The import screen has the phpMyAdmin query that gives exact counts; without its `orders` column, whoever has a billing address or phone counts as a customer.
+- **Sign-up:** a hidden trap field and a 3-second minimum against robots. *Confirm the email address* is on in new shops; shops already running keep what they had (Shop settings > Accounts). A new sign-up that nobody confirms within 7 days and that has no orders is removed. Accounts from before this version, and imported ones, are never removed by themselves.
+- **Forms:** the wait between two messages goes by the visitor's IP address as well as their session. A spam filter (on by default, a switch on each form) puts suspicious messages in a new **Spam** tab under Submissions, with the reason. They are not emailed, do not count as goals, can be moved to the inbox and are deleted after 30 days.
+- Themes with their own form template: send the hidden field `form_shown` to take part in the check of how fast a form was sent (`docs/forms.md`).
+- Tests: `form-spam`, `shop-fake-accounts` (unit), `form_logic`, `shop_checkout` (HTTP).
+
+## 0.1.361 — 2026-12-23 — Email log: send an email again
+- **Logs > Email:** an email's page has **Send again**. After a confirmation the email goes to the same people, from the site's sender address of now, and is logged as an email of its own; the two link to each other. Pressed twice within 30 seconds, it goes once.
+- **Private links and attachments:** an email that has them keeps its original encrypted (the key, `storage/key`, is in no backup), opened only to send it again and removed with the log's copy after 30 days.
+- **Not sent, with the reason shown:** password reset and address confirmation emails, whose links work once and for a short time; downloads that expired or were used up; attachments no longer on the site; emails logged before this version that had private links or attachments.
+- The *Email log* permission now also covers sending again.
+- Tests: `email-resend` (unit), `logs`, `shop_emails` (HTTP).
+
 ## 0.1.360 — 2026-12-22 — Email log: a full preview of each email
 - **Logs > Email:** an email opens on its own page. It shows the message as it arrived, at a desktop's or a phone's width, with its plain text and HTML source, and how it was delivered: the provider's answer, the message ID, every address, the attachments' names, and the reason when it failed. The search also reads what emails say.
 - **Privacy:** the keys in private links (password reset, a guest's order, a download) are hidden in the log's copy, and the preview runs no scripts. The copy is kept 30 days (`retention: email_content_days` in `settings.yaml`, `0` keeps none) and the row 90 as before. Deleting a shop customer empties the copies of the emails sent to them.
