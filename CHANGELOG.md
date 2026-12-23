@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.361 — 2026-12-23 — Email log: send an email again
+- **Logs > Email:** an email's page has **Send again**. After a confirmation the email goes to the same people, from the site's sender address of now, and is logged as an email of its own; the two link to each other. Pressed twice within 30 seconds, it goes once.
+- **Private links and attachments:** an email that has them keeps its original encrypted (the key, `storage/key`, is in no backup), opened only to send it again and removed with the log's copy after 30 days.
+- **Not sent, with the reason shown:** password reset and address confirmation emails, whose links work once and for a short time; downloads that expired or were used up; attachments no longer on the site; emails logged before this version that had private links or attachments.
+- The *Email log* permission now also covers sending again.
+- Tests: `email-resend` (unit), `logs`, `shop_emails` (HTTP).
+
 ## 0.1.360 — 2026-12-22 — Email log: a full preview of each email
 - **Logs > Email:** an email opens on its own page. It shows the message as it arrived, at a desktop's or a phone's width, with its plain text and HTML source, and how it was delivered: the provider's answer, the message ID, every address, the attachments' names, and the reason when it failed. The search also reads what emails say.
 - **Privacy:** the keys in private links (password reset, a guest's order, a download) are hidden in the log's copy, and the preview runs no scripts. The copy is kept 30 days (`retention: email_content_days` in `settings.yaml`, `0` keeps none) and the row 90 as before. Deleting a shop customer empties the copies of the emails sent to them.

@@ -59,7 +59,7 @@ final class LogRetention
         $removed = [
             'activity' => self::delete($pdo, 'DELETE FROM activity_logs WHERE created_at < :cutoff', $iso($days['activity_days'])),
             'email' => self::delete($pdo, 'DELETE FROM email_logs WHERE created_at < :cutoff', $iso($days['email_days'])),
-            'email_content' => self::delete($pdo, 'UPDATE email_logs SET body_text = NULL, body_html = NULL, attachments_json = NULL WHERE created_at < :cutoff AND body_text IS NOT NULL', $iso($days['email_content_days'])),
+            'email_content' => self::delete($pdo, 'UPDATE email_logs SET body_text = NULL, body_html = NULL, attachments_json = NULL, sealed = NULL WHERE created_at < :cutoff AND body_text IS NOT NULL', $iso($days['email_content_days'])),
             'gateway' => self::delete($pdo, 'DELETE FROM shop_gateway_events WHERE at < :cutoff', $now - $days['gateway_days'] * 86400),
             'mcp_clients' => 0,
         ];

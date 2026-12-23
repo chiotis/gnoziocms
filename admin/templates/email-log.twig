@@ -30,7 +30,23 @@
   <div class="mb-4 flex flex-wrap items-center gap-2">
     <a href="{{ url('admin/email-logs' ~ (back ? '?' ~ back|url_encode : '')) }}" class="text-sm text-slate-500 hover:text-slate-800">← Email log</a>
     {{ ui.status_badge(email.status) }}
+    {% if not resend_error %}
+      {% set others = [info.cc|default(''), info.bcc|default('')]|filter(v => v != '')|join(', ') %}
+      <form method="post" action="{{ url('admin/email-logs') }}" class="ml-auto" data-confirm="Send this email again to {{ email.recipient }}{{ others ? ', ' ~ others }}?" data-confirm-button="Send again" data-confirm-tone="primary">
+        {{ csrf_field() }}
+        <input type="hidden" name="email_log_action" value="send_again">
+        <input type="hidden" name="id" value="{{ email.id }}">
+        <button type="submit" class="inline-flex items-center gap-1.5 rounded-md border border-slate-300 bg-white px-3 py-1.5 text-sm font-medium text-slate-700 shadow-sm hover:bg-slate-50">
+          <svg class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M20 11a8 8 0 10-2.3 6.3M20 5v6h-6"/></svg>
+          Send again
+        </button>
+      </form>
+    {% endif %}
   </div>
+  {% if again == 'ok' %}{{ ui.flash('The email was sent again.', 'success') }}
+  {% elseif again == 'just' %}{{ ui.flash('This email was sent again a moment ago. Wait half a minute to send it once more.', 'warning') }}
+  {% elseif again == 'fail' %}{{ ui.flash('The email could not be sent.', 'error') }}
+  {% elseif again == 'no' %}{{ ui.flash('This email cannot be sent again.', 'error') }}{% endif %}
 
   {% if email.status == 'failed' %}
     <div class="mb-4 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800" role="status">
@@ -87,7 +103,7 @@
           <div class="flex justify-end px-4 pt-3"><button type="button" data-email-copy="text" class="rounded-md border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50">Copy text</button></div>
           <pre tabindex="0" aria-label="Plain text" class="whitespace-pre-wrap p-4 font-sans text-sm leading-relaxed text-slate-800 [overflow-wrap:anywhere]" data-email-text="text">{{ email.body_text }}</pre>
         </div>
-        <p class="border-t border-slate-200 px-4 py-2.5 text-xs text-slate-500">Private keys in links (password resets, guests' orders, downloads) are hidden in this copy, so those links do not work from here. The copy is removed after {{ kept_days }} days.</p>
+        <p class="border-t border-slate-200 px-4 py-2.5 text-xs text-slate-500">Private keys in links (password resets, guests' orders, downloads) are hidden in this copy, so those links do not work from here{{ resend_error ? '' : '; sending the email again restores them' }}. The copy is removed after {{ kept_days }} days.</p>
       {% endif %}
     </section>
 
@@ -102,6 +118,20 @@
         </dl>
         {% if email.status == 'sent' %}<p class="mt-3 text-xs text-slate-500">Sent means the provider accepted it. Whether it reached the inbox shows in the provider's own log.</p>{% endif %}
       </section>
+      {% if resend_error or email.resend_of or resends %}
+        <section class="{{ card }} px-4 py-3 text-sm">
+          <h2 class="mb-2 text-sm font-semibold text-slate-900">{{ resend_error ? 'Send again' : 'Sent again' }}</h2>
+          <div class="grid gap-2 text-slate-600">
+            {% if resend_error %}<p>This email can't be sent again: {{ resend_error }}</p>{% endif %}
+            {% if email.resend_of %}<p>Sent again from <a class="text-blue-700 hover:underline" href="{{ url('admin/email-logs?id=' ~ email.resend_of) }}">an earlier email</a>.</p>{% endif %}
+            {% if resends %}
+              <ul class="grid gap-1.5">
+                {% for r in resends %}<li class="flex items-center justify-between gap-2"><a class="text-blue-700 hover:underline" href="{{ url('admin/email-logs?id=' ~ r.id) }}">{{ r.created_at|date('d/m/Y H:i:s') }}</a>{{ ui.status_badge(r.status) }}</li>{% endfor %}
+              </ul>
+            {% endif %}
+          </div>
+        </section>
+      {% endif %}
       <section class="{{ card }} px-4 py-3 text-sm">
         <h2 class="mb-3 text-sm font-semibold text-slate-900">Addresses</h2>
         <dl class="grid gap-3">
