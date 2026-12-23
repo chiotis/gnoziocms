@@ -22,6 +22,19 @@ final class ShopCustomers
     public const VERIFY_SECONDS = 172800;
     /** A password brought from WordPress and not used here for this long is cleared (clearStaleImportedHashes()). */
     public const IMPORTED_HASH_SECONDS = 15552000;
+    /** A sign-up nobody confirmed and that ordered nothing is removed after this long (expiredSignups()). */
+    public const UNCONFIRMED_SECONDS = 604800;
+    /** What the customers' list can be narrowed to: accounts that look like nobody's. */
+    public const FILTERS = ['no_orders', 'never_signed_in', 'not_confirmed'];
+    /**
+     * An account with nothing to lose: no order here (by the account or its address), no subscription, and none in the shop it was
+     * brought from. Where that is not known (an import from before it was kept), a phone or an address says they were a customer:
+     * WooCommerce has them from the first order on. A missing one may have come as the word NULL, as phpMyAdmin writes it.
+     */
+    private const WITHOUT_ORDERS = 'c.id NOT IN (SELECT customer_id FROM shop_orders WHERE customer_id IS NOT NULL) AND c.email NOT IN (SELECT email FROM shop_orders)'
+        . ' AND COALESCE(c.past_orders, 0) = 0 AND c.id NOT IN (SELECT customer_id FROM shop_subscriptions WHERE customer_id IS NOT NULL)'
+        . " AND NOT (c.imported_at IS NOT NULL AND c.past_orders IS NULL AND (c.phone NOT IN ('', 'NULL') OR COALESCE(json_extract(c.address, '$.address'), '') NOT IN ('', 'NULL')"
+        . " OR COALESCE(json_extract(c.address, '$.city'), '') NOT IN ('', 'NULL') OR COALESCE(json_extract(c.address, '$.postcode'), '') NOT IN ('', 'NULL')))";
 
     public function __construct(private SystemDatabase $database)
     {
@@ -60,8 +73,8 @@ final class ShopCustomers
         if ($this->byEmail($email) !== null) {
             return 'taken';
         }
-        $stmt = $this->pdo()->prepare('INSERT INTO shop_customers (email, password_hash, name, lang, created_at) VALUES (:email, :hash, :name, :lang, :now)');
-        $stmt->execute(['email' => $email, 'hash' => password_hash($password, PASSWORD_DEFAULT), 'name' => mb_substr(trim($name), 0, 120), 'lang' => $lang, 'now' => time()]);
+        $stmt = $this->pdo()->prepare('INSERT INTO shop_customers (email, password_hash, name, lang, created_at, expires_at) VALUES (:email, :hash, :name, :lang, :now, :expires)');
+        $stmt->execute(['email' => $email, 'hash' => password_hash($password, PASSWORD_DEFAULT), 'name' => mb_substr(trim($name), 0, 120), 'lang' => $lang, 'now' => time(), 'expires' => time() + self::UNCONFIRMED_SECONDS]);
         return (int)$this->pdo()->lastInsertId();
     }
 
@@ -90,8 +103,14 @@ final class ShopCustomers
         if (password_needs_rehash($customer['password_hash'], PASSWORD_DEFAULT)) {
             $this->pdo()->prepare('UPDATE shop_customers SET password_hash = :hash WHERE id = :id')->execute(['hash' => password_hash($password, PASSWORD_DEFAULT), 'id' => $customer['id']]);
         }
-        $this->pdo()->prepare('UPDATE shop_customers SET last_login_at = :now WHERE id = :id')->execute(['now' => time(), 'id' => $customer['id']]);
+        $this->signedIn($customer['id']);
         return $customer;
+    }
+
+    /** Notes that the customer signed in now. */
+    public function signedIn(int $id): void
+    {
+        $this->pdo()->prepare('UPDATE shop_customers SET last_login_at = :now WHERE id = :id')->execute(['now' => time(), 'id' => $id]);
     }
 
     /** A hash of WordPress's: portable phpass ($P$, $H$), its newer bcrypt ($wp$2y$, 6.8 on) or a bare MD5 of very old sites. */
@@ -143,12 +162,15 @@ final class ShopCustomers
     }
 
     /**
-     * A customer brought from another shop, with the hash of their password as it was there (WordPress's), confirmed (they were
-     * customers already). 'new', 'exists' (an account of that address is kept as it is) or 'invalid'.
+     * A customer brought from another shop, with the hash of their password as it was there (WordPress's). Confirmed when they were
+     * a customer there ($customer), not when they only had an account, as a bot's has. 'new', 'exists' (an account of that address
+     * is kept as it is) or 'invalid'.
      *
      * @param array<string, string> $address
+     * @param int|null $orders how many orders they had there, null when it is not known
+     * @param int $registered when they made their account there, 0 when it is not known
      */
-    public function import(string $email, string $hash, string $name, string $phone, array $address, string $lang): string
+    public function import(string $email, string $hash, string $name, string $phone, array $address, string $lang, bool $customer = true, ?int $orders = null, int $registered = 0): string
     {
         $email = trim($email);
         if (filter_var($email, FILTER_VALIDATE_EMAIL) === false || mb_strlen($email) > 190) {
@@ -158,8 +180,8 @@ final class ShopCustomers
             return 'exists';
         }
         $hash = self::isWordPressHash($hash) || password_get_info($hash)['algo'] !== null ? $hash : '';
-        $this->pdo()->prepare('INSERT INTO shop_customers (email, password_hash, name, phone, lang, address, verified_at, created_at) VALUES (:email, :hash, :name, :phone, :lang, :address, :now, :now2)')
-            ->execute(['email' => $email, 'hash' => $hash, 'name' => mb_substr(trim($name), 0, 120), 'phone' => mb_substr(trim($phone), 0, 40), 'lang' => $lang, 'address' => json_encode(ShopAddress::clean($address), JSON_UNESCAPED_UNICODE), 'now' => time(), 'now2' => time()]);
+        $this->pdo()->prepare('INSERT INTO shop_customers (email, password_hash, name, phone, lang, address, verified_at, created_at, imported_at, past_orders) VALUES (:email, :hash, :name, :phone, :lang, :address, :verified, :created, :now, :orders)')
+            ->execute(['email' => $email, 'hash' => $hash, 'name' => mb_substr(trim($name), 0, 120), 'phone' => mb_substr(trim($phone), 0, 40), 'lang' => $lang, 'address' => json_encode(ShopAddress::clean($address), JSON_UNESCAPED_UNICODE), 'verified' => $customer ? time() : null, 'created' => $registered > 0 && $registered < time() ? $registered : time(), 'now' => time(), 'orders' => $orders]);
         return 'new';
     }
 
@@ -182,7 +204,7 @@ final class ShopCustomers
      */
     public function clearStaleImportedHashes(?int $now = null): int
     {
-        $stmt = $this->pdo()->prepare("SELECT id, password_hash FROM shop_customers WHERE password_hash <> '' AND created_at < :before AND (last_login_at IS NULL OR last_login_at < :before2)");
+        $stmt = $this->pdo()->prepare("SELECT id, password_hash FROM shop_customers WHERE password_hash <> '' AND COALESCE(imported_at, created_at) < CAST(:before AS INTEGER) AND (last_login_at IS NULL OR last_login_at < :before2)");
         $before = ($now ?? time()) - self::IMPORTED_HASH_SECONDS;
         $stmt->execute(['before' => $before, 'before2' => $before]);
         $cleared = 0;
@@ -285,17 +307,104 @@ final class ShopCustomers
     }
 
     /**
-     * @return array{rows: list<array<string, mixed>>, total: int}
+     * New sign-ups that nobody confirmed in a week and that ordered nothing: a bot's, or a mistyped address. Accounts from before
+     * this rule, imported ones and those with a link to confirm still waiting are never among them.
+     *
+     * @return list<int>
      */
-    public function search(string $q, int $page = 1, int $perPage = 30): array
+    public function expiredSignups(?int $now = null, int $limit = 500): array
     {
-        $where = '';
+        $now ??= time();
+        $stmt = $this->pdo()->prepare('SELECT c.id FROM shop_customers c WHERE c.expires_at > 0 AND c.expires_at < :now AND c.verify_expires < :now2 AND c.verified_at IS NULL AND ' . self::WITHOUT_ORDERS . ' ORDER BY c.id LIMIT ' . max(1, $limit));
+        $stmt->execute(['now' => $now, 'now2' => $now]);
+        return array_map('intval', $stmt->fetchAll(PDO::FETCH_COLUMN));
+    }
+
+    /** The id of the newest account, 0 when there is none. */
+    public function newestId(): int
+    {
+        return (int)$this->pdo()->query('SELECT MAX(id) FROM shop_customers')->fetchColumn();
+    }
+
+    /**
+     * The accounts a search and filters find that may be deleted together (WITHOUT_ORDERS), up to the newest id the person saw.
+     *
+     * @param list<string> $filters
+     * @return list<int>
+     */
+    public function removable(string $q, array $filters, int $upTo, int $limit): array
+    {
+        [$where, $params] = $this->where($q, $filters);
+        $stmt = $this->pdo()->prepare('SELECT c.id FROM shop_customers c WHERE ' . $where . ' AND c.id <= :up_to AND ' . self::WITHOUT_ORDERS . ' ORDER BY c.id LIMIT ' . max(1, $limit));
+        $stmt->execute($params + ['up_to' => $upTo]);
+        return array_map('intval', $stmt->fetchAll(PDO::FETCH_COLUMN));
+    }
+
+    /**
+     * Deletes accounts together. One that has orders or a subscription is left alone (it is deleted on its own page).
+     *
+     * @param list<int> $ids
+     * @return list<string> the addresses of the deleted ones
+     */
+    public function deleteWithoutOrders(array $ids): array
+    {
+        $gone = [];
+        $pdo = $this->pdo();
+        $find = $pdo->prepare('SELECT c.email FROM shop_customers c WHERE c.id = :id AND ' . self::WITHOUT_ORDERS);
+        $own = !$pdo->inTransaction() && $pdo->beginTransaction();
+        try {
+            foreach (array_unique($ids) as $id) {
+                $find->execute(['id' => $id]);
+                $email = $find->fetchColumn();
+                $find->closeCursor();
+                if ($email !== false) {
+                    $this->delete($id);
+                    $gone[] = (string)$email;
+                }
+            }
+            if ($own) {
+                $pdo->commit();
+            }
+        } catch (\Throwable $e) {
+            if ($own) {
+                $pdo->rollBack();
+            }
+            throw $e;
+        }
+        return $gone;
+    }
+
+    /**
+     * @param list<string> $filters some of FILTERS, all of which must hold
+     * @return array{0: string, 1: array<string, string>} the condition on `shop_customers c`, and its values
+     */
+    private function where(string $q, array $filters): array
+    {
+        $where = ['1 = 1'];
         $params = [];
         if (trim($q) !== '') {
-            $where = ' WHERE c.email LIKE :q OR c.name LIKE :q2';
-            $like = '%' . str_replace(['%', '_'], ['\\%', '\\_'], mb_substr(trim($q), 0, 80)) . '%';
+            $where[] = "(c.email LIKE :q ESCAPE '\\' OR c.name LIKE :q2 ESCAPE '\\')";
+            $like = '%' . str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], mb_substr(trim($q), 0, 80)) . '%';
             $params = ['q' => $like, 'q2' => $like];
         }
+        foreach (array_intersect(self::FILTERS, $filters) as $filter) {
+            $where[] = match ($filter) {
+                'no_orders' => self::WITHOUT_ORDERS,
+                'never_signed_in' => 'c.last_login_at IS NULL',
+                'not_confirmed' => 'c.verified_at IS NULL',
+            };
+        }
+        return [implode(' AND ', $where), $params];
+    }
+
+    /**
+     * @param list<string> $filters some of FILTERS
+     * @return array{rows: list<array<string, mixed>>, total: int}
+     */
+    public function search(string $q, int $page = 1, int $perPage = 30, array $filters = []): array
+    {
+        [$where, $params] = $this->where($q, $filters);
+        $where = ' WHERE ' . $where;
         $count = $this->pdo()->prepare('SELECT COUNT(*) FROM shop_customers c' . $where);
         $count->execute($params);
         $stmt = $this->pdo()->prepare(
@@ -327,6 +436,8 @@ final class ShopCustomers
             'verified' => $row['verified_at'] !== null,
             'session_version' => (int)($row['session_version'] ?? 0),
             'created_at' => (int)$row['created_at'],
+            'imported_at' => ($row['imported_at'] ?? null) === null ? null : (int)$row['imported_at'],
+            'past_orders' => ($row['past_orders'] ?? null) === null ? null : (int)$row['past_orders'],
             'last_login_at' => $row['last_login_at'] === null ? null : (int)$row['last_login_at'],
         ];
     }

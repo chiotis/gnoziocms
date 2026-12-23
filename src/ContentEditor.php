@@ -97,6 +97,8 @@ final class ContentEditor
         $formRedirectUrl = trim((string)($post['form_redirect_url'] ?? ''));
         $formHoneypot = trim((string)($post['form_honeypot'] ?? ''));
         $formRateLimit = trim((string)($post['form_rate_limit_seconds'] ?? ''));
+        // Whether messages that look like spam are put aside; left as it is when the request does not say.
+        $formSpamFilter = array_key_exists('form_spam_filter', $post) ? (string)$post['form_spam_filter'] === '1' : null;
         // How the form is drawn on the site; left as it is when the request does not say.
         $formStyle = array_key_exists('form_style', $post) ? strtolower(trim((string)$post['form_style'])) : null;
         $translationId = trim((string)($post['translation_id'] ?? ''));
@@ -483,12 +485,18 @@ final class ContentEditor
                 }
             }
 
+            $filter = $formSpamFilter ?? (is_array($data['antispam'] ?? null) ? $data['antispam']['filter'] ?? null : null);
             $antispam = [];
             if ($formHoneypot !== '') {
                 $antispam['honeypot'] = $formHoneypot;
             }
             if ($formRateLimit !== '') {
                 $antispam['rate_limit_seconds'] = (int)$formRateLimit;
+            }
+            // On is the default, so it is only written when the site's settings have it off.
+            $filterDefault = Format::isTruthy($this->settings['forms']['antispam']['filter'] ?? true);
+            if ($filter !== null && Format::isTruthy($filter) !== $filterDefault) {
+                $antispam['filter'] = !$filterDefault;
             }
             if (!empty($antispam)) {
                 $data['antispam'] = $antispam;

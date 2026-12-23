@@ -319,7 +319,8 @@ final class ShopSettings
             ],
             'accounts' => [
                 'signup' => array_key_exists('signup', $accounts) ? (bool)$accounts['signup'] : true,
-                'verify' => !empty($accounts['verify']),
+                // On unless it was switched off; a shop from before this default was written down as off (SystemDatabase).
+                'verify' => array_key_exists('verify', $accounts) ? (bool)$accounts['verify'] : true,
                 // Signing in with Google; a blank client ID uses the admin's Google sign-in client (Settings).
                 'google' => !empty($accounts['google']),
                 'google_client_id' => $code($accounts['google_client_id'] ?? '', '/^[A-Za-z0-9._-]{8,200}$/'),

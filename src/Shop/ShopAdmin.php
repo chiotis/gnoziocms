@@ -7,10 +7,13 @@ namespace GnozioCMS\Shop;
 /**
  * The Shop group of the admin (docs/plans/shop-plan.md, section 8): Orders (the list with its status chips, search and dates, a CSV for
  * the accountant, and each order with its timeline, status changes, shipping and tracking, notes, its email sent again and a
- * packing slip), Customers (the list, each with their orders, deleting one) and Coupons.
+ * packing slip), Customers (the list and its filters, each with their orders, deleting one or many) and Coupons.
  */
 final class ShopAdmin
 {
+    /** The most customer accounts one request deletes; the rest wait for the next press. */
+    public const BULK_CUSTOMERS = 1000;
+
     /**
      * @param \Closure(string, string, ?string, ?string, string, array<string, mixed>): void $log
      * @param \Closure(array<string, mixed>): string $orderUrl the public address of an order, with its key
@@ -380,14 +383,74 @@ final class ShopAdmin
     {
         $page = max(1, (int)($get['page'] ?? 1));
         $q = (string)($get['q'] ?? '');
-        $found = $this->shop->customers()->search($q, $page);
+        $filters = self::customerFilters($get);
+        $found = $this->shop->customers()->search($q, $page, 30, $filters);
         return [
             'customers' => array_map(static fn(array $c): array => $c + ['spent_text' => ShopMoney::format($c['spent'], 'en')], $found['rows']),
             'total' => $found['total'],
             'page' => $page,
             'pages' => max(1, (int)ceil($found['total'] / 30)),
             'q' => $q,
+            'filters' => $filters,
+            // "All that match" is what was on the screen: an account made meanwhile is not among them.
+            'up_to' => $found['total'] > 0 ? $this->shop->customers()->newestId() : 0,
+            'removable' => $filters === [] ? 0 : count($this->shop->customers()->removable($q, $filters, PHP_INT_MAX, PHP_INT_MAX)),
         ];
+    }
+
+    /** The filters an address or a form names (ShopCustomers::FILTERS). @param array<string, mixed> $from @return list<string> */
+    public static function customerFilters(array $from): array
+    {
+        return array_values(array_intersect(ShopCustomers::FILTERS, array_map(static fn(mixed $f): string => is_scalar($f) ? (string)$f : '', is_array($from['f'] ?? null) ? $from['f'] : [])));
+    }
+
+    /**
+     * Deletes accounts together: the ticked ones (`ids`), or with `all` every one the filters find. Those with orders or a
+     * subscription are left alone.
+     *
+     * @param array<string, mixed> $post ids, or all with q, f and up_to
+     * @return array{deleted: int, kept: int, more: bool} kept: ticked ones that have orders; more: there are others that match
+     */
+    public function deleteCustomers(array $post): array
+    {
+        if (function_exists('set_time_limit')) {
+            @set_time_limit(300);
+        }
+        $all = !empty($post['all']);
+        $filters = self::customerFilters($post);
+        if ($all) {
+            // Never the whole list: only what a filter narrowed.
+            $ids = $filters === [] ? [] : $this->shop->customers()->removable((string)($post['q'] ?? ''), $filters, (int)($post['up_to'] ?? 0), self::BULK_CUSTOMERS + 1);
+        } else {
+            $ids = array_values(array_unique(array_filter(array_map(static fn(mixed $id): int => is_scalar($id) ? (int)$id : 0, is_array($post['ids'] ?? null) ? $post['ids'] : []))));
+        }
+        $more = count($ids) > self::BULK_CUSTOMERS;
+        $ids = array_slice($ids, 0, self::BULK_CUSTOMERS);
+        $deleted = $this->removeTogether($ids);
+        if ($deleted > 0) {
+            ($this->log)('shop.customers_deleted', 'warning', 'shop', null, $deleted . ' customer account(s) without orders were deleted together.', ['count' => $deleted, 'filters' => $all ? $filters : []]);
+        }
+        return ['deleted' => $deleted, 'kept' => count($ids) - $deleted, 'more' => $more];
+    }
+
+    /** Removes new sign-ups nobody confirmed in a week (ShopCustomers::expiredSignups()). From the shop's tick. */
+    public function removeExpiredSignups(): int
+    {
+        $deleted = $this->removeTogether($this->shop->customers()->expiredSignups());
+        if ($deleted > 0) {
+            ($this->log)('shop.unconfirmed_removed', 'info', 'shop', null, $deleted . ' new customer account(s) that nobody confirmed within 7 days, without orders, were removed.', ['count' => $deleted]);
+        }
+        return $deleted;
+    }
+
+    /** @param list<int> $ids */
+    private function removeTogether(array $ids): int
+    {
+        $emails = $this->shop->customers()->deleteWithoutOrders($ids);
+        foreach ($this->forgetEmails !== null ? $emails : [] as $email) {
+            ($this->forgetEmails)($email);
+        }
+        return count($emails);
     }
 
     /** @return array<string, mixed>|null */

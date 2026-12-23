@@ -134,6 +134,15 @@ check('the redirects: products and categories', $plan['redirects'], [
     ['/product-category/skoularikia', '/product-categories/skoularikia'], ['/product-category/skoularikia/krikoi', '/product-categories/skoularikia/krikoi'],
 ]);
 check('customers: new, here already, not an address', [array_column($plan['customers']['new'], 'email'), $plan['customers']['exists'], $plan['customers']['invalid']], [['maria@example.com', 'nikos@example.com'], ['eleni@example.com'], ['not-an-email']]);
+check('without a column of orders, whoever has a billing address or phone was a customer', [$plan['customers']['no_orders'], $plan['customers']['orders_known']], [1, false]);
+file_put_contents("$root/counted.csv", "user_email,user_pass,user_registered,orders,billing_city\nreal@example.com,$phpass,2020-03-04 10:00:00,2,NULL\nbot@example.com,$phpass,2024-01-01 00:00:00,0,NULL\n");
+$counted = WooCommerceImporter::customersCsv("$root/counted.csv");
+$countedPlan = $make(new WooCommerceReader($site, $get, 'ck_test', 'cs_test'))->plan($counted);
+check('with it, by the orders; NULL is an empty cell', [$countedPlan['customers']['no_orders'], $countedPlan['customers']['orders_known'], isset($counted[0]['city'])], [1, true, false]);
+$only = ['products' => [], 'categories' => [], 'media' => []] + $countedPlan;
+check('those who never ordered can be left out', [$make(new WooCommerceReader($site, $get), ['only_customers_with_orders' => true])->applyContent($only)['customers'], $customers->byEmail('bot@example.com'), $customers->byEmail('real@example.com')['past_orders'], gmdate('Y-m-d', $customers->byEmail('real@example.com')['created_at'])], [1, null, 2, '2020-03-04']);
+$make(new WooCommerceReader($site, $get))->applyContent($only);
+check('or come not confirmed', [$customers->byEmail('bot@example.com')['verified'], $customers->byEmail('real@example.com')['verified']], [false, true]);
 
 // ---- the import
 $done = $importer->apply($plan);

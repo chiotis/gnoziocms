@@ -133,7 +133,18 @@ A **Rating** field (`type: rating`, under *Choices*) is a row of stars, `max` of
 
 *Settings > Look* chooses how the form is drawn, without changing its fields (`style` in the file): as the theme draws it (fields side by side where they were given a width), **compact** (less room between fields and slimmer boxes, for a sidebar or a narrow column) or **stacked** (one field to a row whatever its width, a measure that reads well, and the button across the form). It is a class on the form (`form-style-compact`, `form-style-stacked`) that a theme can style.
 
+## Spam
+
+Four things stand between a form and robots (*Settings > Spam protection* in the builder, `antispam:` in the file):
+
+- **The hidden field** (`honeypot`, `website` by default). A robot that fills it is told that it worked, and nothing is kept.
+- **The wait between two messages** (`rate_limit_seconds`) goes by the visitor's IP address as well as by their session, so leaving out the cookies does not get around it. People who share an address, such as an office, share the wait: keep it short (20 to 30 seconds). When the visitor's address cannot be told, because the site is behind a proxy that is not listed under *Trusted proxies*, only the session counts.
+- **The spam filter** (`filter`, on unless it says `false`). A message is taken for spam when it was sent within 2 seconds of the form being shown, when its address has sent 10 of this form within an hour, when the same long text already came 3 times that day, when it has links written as code (`<a href…>`, `[url=…]`), a web address in a name field, or 4 or more web addresses.
+- **The Spam folder**. What the filter catches is kept in `content/forms-submissions/<slug>/spam/`, with the reason. The visitor gets the usual thanks; nobody is emailed, no automatic reply is sent and it does not count as a goal in Analytics. *Not spam* moves it to the inbox (its emails are not sent afterwards), *Spam* on a message in the inbox moves it the other way. Whatever has been in Spam for 30 days is deleted, with its files. A form that does not store its messages has no folder to put them in, so it emails them with `[Spam?]` in the subject.
+
+A theme that draws forms with its own template takes part in the 2-second check by sending the hidden field `form_shown` with the value of `form_shown`, as `components/form.twig` does. Without it that one check is left out.
+
 ## Archiving submissions
 
-Submissions has two lists, **Inbox** and **Archived**. *Archive* (on a row, in a submission's details, or *Archive selected*) moves a submission you have dealt with out of the inbox, the counts and the editor's Submissions tab; it is kept as it is, with its files, in `content/forms-submissions/<slug>/archive/`, and *Restore* brings it back. The archive can be searched and filtered like the inbox, exported on its own (*Export CSV* while Archived is open) and deleted from. The Forms list says how many each form has archived. Each archive and restore is written to the activity log.
+Submissions has three lists, **Inbox**, **Archived** and **Spam** (above). *Archive* (on a row, in a submission's details, or *Archive selected*) moves a submission you have dealt with out of the inbox, the counts and the editor's Submissions tab; it is kept as it is, with its files, in `content/forms-submissions/<slug>/archive/`, and *Restore* brings it back. The archive can be searched and filtered like the inbox, exported on its own (*Export CSV* while Archived is open) and deleted from. The Forms list says how many each form has archived. Each archive and restore is written to the activity log.
 

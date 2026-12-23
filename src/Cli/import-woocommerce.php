@@ -15,7 +15,9 @@
  * WooCommerce > Settings > Advanced > REST API, Read permission. In a terminal:  read -s WC_KEY; read -s WC_SECRET; export WC_KEY WC_SECRET
  *
  * The customers' CSV comes from the old site's database, for example in phpMyAdmin (wp_ is the tables' prefix):
- *   SELECT u.user_email, u.user_pass, u.display_name,
+ *   SELECT u.user_email, u.user_pass, u.display_name, u.user_registered,
+ *     (SELECT COUNT(*) FROM wp_wc_order_stats s JOIN wp_wc_customer_lookup l ON l.customer_id = s.customer_id
+ *       WHERE l.user_id = u.ID AND s.parent_id = 0 AND s.status IN ('wc-completed', 'wc-processing', 'wc-on-hold', 'wc-refunded')) AS orders,
  *     MAX(CASE WHEN m.meta_key = 'billing_first_name' THEN m.meta_value END) AS billing_first_name,
  *     MAX(CASE WHEN m.meta_key = 'billing_last_name' THEN m.meta_value END) AS billing_last_name,
  *     MAX(CASE WHEN m.meta_key = 'billing_phone' THEN m.meta_value END) AS billing_phone,
@@ -25,6 +27,8 @@
  *     MAX(CASE WHEN m.meta_key = 'billing_country' THEN m.meta_value END) AS billing_country
  *   FROM wp_users u JOIN wp_usermeta r ON r.user_id = u.ID AND r.meta_key = 'wp_capabilities' AND r.meta_value LIKE '%customer%'
  *   LEFT JOIN wp_usermeta m ON m.user_id = u.ID GROUP BY u.ID;
+ * The orders column tells customers from accounts that never bought anything, which on many shops are bots'. Without it, whoever
+ * has a billing address or phone counts as a customer.
  * Export the result as CSV with the column names in the first row. The file holds password hashes: keep it off the web and
  * delete it after the import. Customers keep their passwords: each is checked against the WordPress hash on their first
  * sign-in here, then hashed again the way this site does.
@@ -35,6 +39,7 @@
  *   --lang=el            the language of the shop's texts (default el)
  *   --default-lang=el    this site's default language (default: the same as --lang)
  *   --customers=FILE     the users' CSV (above)
+ *   --only-customers-with-orders  leave out the accounts that never ordered (see above)
  *   --overwrite          also replace a product file of the site that the import did not bring
  *   --allow-local        also read a shop at a local or private address (one being moved on this same server)
  *   --content=PATH       the content folder (default ./content)
@@ -54,7 +59,7 @@ use GnozioCMS\Shop\{ShopCustomers, ShopStock};
 
 $root = dirname(__DIR__, 2);
 $site = '';
-$opt = ['apply' => false, 'lang' => 'el', 'default-lang' => '', 'customers' => '', 'overwrite' => false, 'content' => $root . '/content', 'uploads' => $root . '/public/uploads', 'storage' => '', 'out' => $root . '/storage/import', 'redirects' => '', 'allow-local' => false, 'resume' => false];
+$opt = ['apply' => false, 'lang' => 'el', 'default-lang' => '', 'customers' => '', 'only-customers-with-orders' => false, 'overwrite' => false, 'content' => $root . '/content', 'uploads' => $root . '/public/uploads', 'storage' => '', 'out' => $root . '/storage/import', 'redirects' => '', 'allow-local' => false, 'resume' => false];
 foreach (array_slice($argv, 1) as $arg) {
     if (str_starts_with($arg, '--')) {
         [$key, $value] = array_pad(explode('=', substr($arg, 2), 2), 2, null);
@@ -107,7 +112,7 @@ $importer = new WooCommerceImporter(
     static fn(string $url, string $to): int => WordPressHttp::download($url, $to),
     new ShopStock($database),
     new ShopCustomers($database),
-    ['lang' => $lang, 'default_lang' => $defaultLang, 'overwrite' => $opt['overwrite']]
+    ['lang' => $lang, 'default_lang' => $defaultLang, 'overwrite' => $opt['overwrite'], 'only_customers_with_orders' => $opt['only-customers-with-orders']]
 );
 
 try {
@@ -132,6 +137,9 @@ printf("  redirects from old addresses: %d\n", count($plan['redirects']));
 if ($opt['customers'] !== '') {
     $c = $plan['customers'];
     printf("  customers: %d new (%d without a password they can use: they set one with \"Forgot your password\"), %d already here, %d without a valid address\n", count($c['new']), $c['no_password'], count($c['exists']), count($c['invalid']));
+    if ($c['no_orders'] > 0) {
+        printf("    %d of the new ones never ordered%s: %s\n", $c['no_orders'], $c['orders_known'] ? '' : ' (they have no billing address or phone; the file does not count orders)', $opt['only-customers-with-orders'] ? 'left out' : 'brought as not confirmed (--only-customers-with-orders leaves them out)');
+    }
 }
 foreach ($plan['products'] as $p) {
     if ($p['state'] === 'skip') {

@@ -197,6 +197,12 @@ class Client:
         if button:
             fields.append(list(button))
         action = form['attrs'].get('action') or path
+        if action.endswith('/account/signup'):
+            # A sign-up sent within three seconds of opening the page is taken for a robot's (ShopFront::SIGNUP_SECONDS).
+            time.sleep(3.1)
+        if any(f[0] == 'form_shown' for f in fields):
+            # A form sent within two seconds of being shown goes to Spam (FormSpam::MIN_SECONDS).
+            time.sleep(2.1)
         return self.request(action, data=[tuple(f) for f in fields])
 
     def login(self, username='admin', password='1234'):

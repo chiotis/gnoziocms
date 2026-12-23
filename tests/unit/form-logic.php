@@ -124,7 +124,7 @@ check('the inbox lists the new ones, with both counts', [array_column($inbox['ro
 check('the archive lists the archived ones, newest first, with both counts', [array_column($archive['rows'], 'title'), $archive['archived'], $archive['inbox_total'], $archive['archived_total'], $archive['rows'][0]['archived']], [['Bob', 'Ada'], true, 1, 2, true]);
 check('the archive can be searched like the inbox', array_column($admin->page($item, ['view' => 'archived', 'q' => 'ada'])['rows'], 'title'), ['Ada']);
 check('the editor\'s tab lists only the new ones', array_column($admin->recent('feedback'), 'title'), ['Cy']);
-$x = $admin->export($item, 'S', true);
+$x = $admin->export($item, 'S', FormSubmissionRepository::ARCHIVE);
 check('the archive is exported on its own', [$x['count'], $x['filename'], $admin->export($item, 'S')['count']], [2, 's-feedback-archived-submissions.csv', 1]);
 
 $r = $admin->changeSubmissions('feedback', ['submission_action' => 'restore', 'id' => $ids['Bob']]);

@@ -8,10 +8,18 @@ namespace GnozioCMS;
  * Form submissions stored as JSON files in content/forms-submissions/<form-slug>/<id>.json.
  * Submissions are shared by every language version of a form (they are keyed by slug).
  * An archived submission is moved, as it is, to content/forms-submissions/<form-slug>/archive/<id>.json: out of the
- * list and the counts, kept with its files, and brought back with restore().
+ * list and the counts, kept with its files, and brought back. One that looked like spam (FormSpam) is kept the same way in
+ * spam/<id>.json, with the reason, for SPAM_DAYS.
  */
 final class FormSubmissionRepository
 {
+    /** Where a submission is: in the inbox (the form's own folder), or in one of the folders beside it. */
+    public const INBOX = '';
+    public const ARCHIVE = 'archive';
+    public const SPAM = 'spam';
+    /** What is in Spam is deleted after this many days (pruneSpam()). */
+    public const SPAM_DAYS = 30;
+
     private FormUploads $uploads;
 
     /** @param string|null $uploadsDir where the files attached to submissions are kept (private, outside the web root); storage/form-uploads next to the content folder when not given */
@@ -31,10 +39,10 @@ final class FormSubmissionRepository
         return $this->contentDir . '/forms-submissions/' . $slug;
     }
 
-    /** Where the archived submissions of a form are kept. */
-    public function archiveDirectory(string $slug): string
+    /** The folder of a form's submissions in one of the places (INBOX, ARCHIVE, SPAM). */
+    private function folder(string $slug, string $box): string
     {
-        return $this->directory($slug) . '/archive';
+        return $this->directory($slug) . ($box === self::INBOX ? '' : '/' . $box);
     }
 
     public static function isValidId(string $id): bool
@@ -42,12 +50,12 @@ final class FormSubmissionRepository
         return $id !== '' && strlen($id) <= 64 && (bool)preg_match('/^[A-Za-z0-9_-]+$/', $id);
     }
 
-    /** @return array<int, array<string, mixed>> newest first; the archived ones instead with $archived */
-    public function all(string $slug, bool $archived = false): array
+    /** @return array<int, array<string, mixed>> newest first, of one place (INBOX, ARCHIVE, SPAM) */
+    public function all(string $slug, string $box = self::INBOX): array
     {
         $entries = [];
-        foreach ($this->paths($slug, $archived) as $path) {
-            $entry = $this->read($path, $slug, $archived);
+        foreach ($this->paths($slug, $box) as $path) {
+            $entry = $this->read($path, $slug, $box);
             if ($entry !== null) {
                 $entries[] = $entry;
             }
@@ -62,15 +70,15 @@ final class FormSubmissionRepository
      *
      * @return array{entries: array<int, array<string, mixed>>, total: int}|null
      */
-    public function newest(string $slug, int $offset, int $limit, bool $archived = false): ?array
+    public function newest(string $slug, int $offset, int $limit, string $box = self::INBOX): ?array
     {
-        $paths = $this->datedPaths($slug, $archived);
+        $paths = $this->datedPaths($slug, $box);
         if ($paths === null) {
             return null;
         }
         $entries = [];
         foreach (array_slice($paths, max(0, $offset), max(0, $limit)) as $path) {
-            $entry = $this->read($path, $slug, $archived);
+            $entry = $this->read($path, $slug, $box);
             if ($entry !== null) {
                 $entries[] = $entry;
             }
@@ -79,9 +87,9 @@ final class FormSubmissionRepository
     }
 
     /** @return array<int, string> */
-    private function paths(string $slug, bool $archived = false): array
+    private function paths(string $slug, string $box = self::INBOX): array
     {
-        $dir = $archived ? $this->archiveDirectory($slug) : $this->directory($slug);
+        $dir = $this->folder($slug, $box);
         if ($slug === '' || !is_dir($dir)) {
             return [];
         }
@@ -89,9 +97,9 @@ final class FormSubmissionRepository
     }
 
     /** The files of a form's submissions, newest name first; null when a name does not begin with its time. @return array<int, string>|null */
-    private function datedPaths(string $slug, bool $archived = false): ?array
+    private function datedPaths(string $slug, string $box = self::INBOX): ?array
     {
-        $paths = $this->paths($slug, $archived);
+        $paths = $this->paths($slug, $box);
         foreach ($paths as $path) {
             if (preg_match('/^\d{8}-\d{6}-/', basename($path)) !== 1) {
                 return null;
@@ -102,7 +110,7 @@ final class FormSubmissionRepository
     }
 
     /** @return array<string, mixed>|null */
-    private function read(string $path, string $slug, bool $archived = false): ?array
+    private function read(string $path, string $slug, string $box = self::INBOX): ?array
     {
         $data = json_decode((string)@file_get_contents($path), true);
         if (!is_array($data)) {
@@ -118,14 +126,37 @@ final class FormSubmissionRepository
             'user_agent' => (string)($data['user_agent'] ?? ''),
             'fields' => is_array($data['fields'] ?? null) ? $data['fields'] : [],
             'files' => is_array($data['files'] ?? null) ? $data['files'] : [],
-            'archived' => $archived,
+            'archived' => $box === self::ARCHIVE,
+            'box' => $box,
+            'spam_reason' => (string)($data['spam_reason'] ?? ''),
         ];
     }
 
     /** How many submissions of a form are archived (nothing is opened). */
     public function archivedCount(string $slug): int
     {
-        return count($this->paths($slug, true));
+        return count($this->paths($slug, self::ARCHIVE));
+    }
+
+    /** How many submissions of a form are in Spam (nothing is opened). */
+    public function spamCount(string $slug): int
+    {
+        return count($this->paths($slug, self::SPAM));
+    }
+
+    /** Deletes what has been in a form's Spam for SPAM_DAYS, files included. Returns how many. */
+    public function pruneSpam(string $slug, ?int $now = null): int
+    {
+        $before = date('Ymd-His', ($now ?? time()) - self::SPAM_DAYS * 86400);
+        $deleted = 0;
+        foreach ($this->paths($slug, self::SPAM) as $path) {
+            $name = basename($path, '.json');
+            // The name begins with the time it was sent (newId()).
+            if (preg_match('/^\d{8}-\d{6}-/', $name) === 1 && strcmp(substr($name, 0, 15), $before) < 0 && $this->delete($slug, $name)) {
+                $deleted++;
+            }
+        }
+        return $deleted;
     }
 
     /** How many submissions of every form arrived in the last days, counted by the time of their files (nothing is opened). */
@@ -221,16 +252,16 @@ final class FormSubmissionRepository
         return $count;
     }
 
-    /** One submission, archived or not. */
+    /** One submission, wherever it is. */
     public function find(string $slug, string $id): ?array
     {
         if ($slug === '' || !self::isValidId($id)) {
             return null;
         }
-        foreach ([false, true] as $archived) {
-            $path = ($archived ? $this->archiveDirectory($slug) : $this->directory($slug)) . '/' . $id . '.json';
+        foreach ([self::INBOX, self::ARCHIVE, self::SPAM] as $box) {
+            $path = $this->folder($slug, $box) . '/' . $id . '.json';
             if (is_file($path)) {
-                $entry = $this->read($path, $slug, $archived);
+                $entry = $this->read($path, $slug, $box);
                 return $entry !== null && $entry['id'] === $id ? $entry : null;
             }
         }
@@ -240,11 +271,17 @@ final class FormSubmissionRepository
     /** Moves a submission into the archive (true), or back out of it (false). True when it was moved. */
     public function archive(string $slug, string $id, bool $archive = true): bool
     {
-        if ($slug === '' || !self::isValidId($id)) {
+        return $this->move($slug, $id, $archive ? self::INBOX : self::ARCHIVE, $archive ? self::ARCHIVE : self::INBOX);
+    }
+
+    /** Moves a submission from one place to another (INBOX, ARCHIVE, SPAM), as it is. True when it was moved. */
+    public function move(string $slug, string $id, string $fromBox, string $toBox): bool
+    {
+        if ($slug === '' || !self::isValidId($id) || $fromBox === $toBox) {
             return false;
         }
-        $from = ($archive ? $this->directory($slug) : $this->archiveDirectory($slug)) . '/' . $id . '.json';
-        $toDir = $archive ? $this->archiveDirectory($slug) : $this->directory($slug);
+        $from = $this->folder($slug, $fromBox) . '/' . $id . '.json';
+        $toDir = $this->folder($slug, $toBox);
         if (!is_file($from) || is_file($toDir . '/' . $id . '.json')) {
             return false;
         }
@@ -261,9 +298,9 @@ final class FormSubmissionRepository
     }
 
     /** @param array<string, mixed> $payload */
-    public function store(string $slug, array $payload, ?string $id = null): string
+    public function store(string $slug, array $payload, ?string $id = null, string $box = self::INBOX): string
     {
-        $dir = $this->directory($slug);
+        $dir = $this->folder($slug, $box);
         if (!is_dir($dir)) {
             mkdir($dir, 0775, true);
         }
@@ -278,11 +315,14 @@ final class FormSubmissionRepository
         if ($slug === '' || !self::isValidId($id)) {
             return false;
         }
-        $path = $this->directory($slug) . '/' . $id . '.json';
-        if (!is_file($path)) {
-            $path = $this->archiveDirectory($slug) . '/' . $id . '.json';
+        $deleted = false;
+        foreach ([self::INBOX, self::ARCHIVE, self::SPAM] as $box) {
+            $path = $this->folder($slug, $box) . '/' . $id . '.json';
+            if (is_file($path)) {
+                $deleted = @unlink($path);
+                break;
+            }
         }
-        $deleted = is_file($path) && @unlink($path);
         // A submission's files go with it, and only with it.
         if ($deleted) {
             $this->uploads->remove($slug, $id);

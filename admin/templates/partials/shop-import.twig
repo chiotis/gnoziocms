@@ -99,7 +99,23 @@
           <span class="text-xs text-slate-500">{{ has_csv ? 'A CSV is ready' : 'They keep their passwords' }}</span>
         </summary>
         <div class="grid gap-3 border-t border-slate-200 px-4 py-4 text-xs text-slate-600">
-          <p class="m-0">The shop's customer accounts come from a CSV of its users, exported from its database (for example in phpMyAdmin) with the columns <code>user_email</code>, <code>user_pass</code>, <code>display_name</code> and the <code>billing_…</code> ones. Customers sign in with their old passwords: each is checked against the WordPress hash once, then stored the way this site does. The file holds password hashes: it is kept outside the website and deleted when the import is done.</p>
+          <p class="m-0">The shop's customer accounts come from a CSV of its users, exported from its database (for example in phpMyAdmin) with the columns <code>user_email</code>, <code>user_pass</code>, <code>display_name</code>, <code>user_registered</code>, <code>orders</code> (how many each placed) and the <code>billing_…</code> ones. Customers sign in with their old passwords: each is checked against the WordPress hash once, then stored the way this site does. The file holds password hashes: it is kept outside the website and deleted when the import is done.</p>
+          <details>
+            <summary class="cursor-pointer font-medium text-blue-700">The query for phpMyAdmin</summary>
+            <p class="m-0 mt-2">Run it on the old site's database and export the result as CSV with the column names in the first row. <code>wp_</code> is the tables' prefix: change it if yours is another. The <code>orders</code> column is what tells customers from the fake accounts bots made; without it, whoever has a billing address or phone counts as a customer.</p>
+            <pre class="mt-2 whitespace-pre-wrap break-words rounded-md bg-slate-50 p-3 text-[11px] leading-relaxed text-slate-800">SELECT u.user_email, u.user_pass, u.display_name, u.user_registered,
+  (SELECT COUNT(*) FROM wp_wc_order_stats s
+    JOIN wp_wc_customer_lookup l ON l.customer_id = s.customer_id
+    WHERE l.user_id = u.ID AND s.parent_id = 0
+      AND s.status IN ('wc-completed', 'wc-processing', 'wc-on-hold', 'wc-refunded')) AS orders,
+{% for f in ['first_name', 'last_name', 'phone', 'address_1', 'city', 'postcode', 'country'] %}
+  MAX(CASE WHEN m.meta_key = 'billing_{{ f }}' THEN m.meta_value END) AS billing_{{ f }}{{ loop.last ? '' : ',' }}
+{% endfor %}
+FROM wp_users u
+JOIN wp_usermeta r ON r.user_id = u.ID AND r.meta_key = 'wp_capabilities' AND r.meta_value LIKE '%customer%'
+LEFT JOIN wp_usermeta m ON m.user_id = u.ID
+GROUP BY u.ID;</pre>
+          </details>
           <div class="flex flex-wrap items-center gap-3">
             <input type="file" name="customers" accept=".csv,text/csv" class="text-sm">
             {% if has_csv %}<label class="flex items-center gap-2"><input type="checkbox" name="customers_clear" value="1" class="h-4 w-4 rounded border-slate-300"> Remove the CSV that is here</label>{% endif %}
@@ -180,6 +196,7 @@
           {% if sum.customers_no_password %}{{ sum.customers_no_password }} have no password this site can check: they set one with "Forgot your password". {% endif %}
           {% if sum.customers_invalid %}{{ sum.customers_invalid }} rows have no valid email address and are left out.{% endif %}
         </p>
+        {% if sum.customers_no_orders|default(0) %}<p class="m-0 mt-1.5 text-xs text-amber-800">{{ sum.customers_no_orders }} of the new ones never ordered in the old shop{% if not sum.customers_orders_known %}, as far as the CSV tells: they have no billing address or phone, and it does not count orders{% endif %}. Many of these are usually fake accounts made by bots. You can leave them out below.</p>{% endif %}
       </div>
     {% endif %}
 
@@ -225,6 +242,9 @@
       <label class="flex items-start gap-2 text-sm text-slate-700"><input type="checkbox" name="redirects" value="1" checked class="mt-0.5 h-4 w-4 rounded border-slate-300"><span>Add the {{ sum.redirects }} redirects to <a class="text-blue-700 hover:underline" href="{{ url('admin/redirects') }}">Redirects</a><span class="block text-xs text-slate-500">So the old /product/… and /product-category/… addresses lead here once the shop's domain points at this site.</span></span></label>
       {% if sum.skip %}
         <label class="flex items-start gap-2 text-sm text-slate-700"><input type="checkbox" name="overwrite" value="1" class="mt-0.5 h-4 w-4 rounded border-slate-300"><span>Replace the {{ sum.skip }} products of this site's own that have the same address<span class="block text-xs text-slate-500">Off: they are left as they are, and the shop's products with those addresses are not imported.</span></span></label>
+      {% endif %}
+      {% if sum.customers_no_orders|default(0) %}
+        <label class="flex items-start gap-2 text-sm text-slate-700"><input type="checkbox" name="only_customers_with_orders" value="1" class="mt-0.5 h-4 w-4 rounded border-slate-300"><span>Leave out the {{ sum.customers_no_orders }} customer accounts that never ordered<span class="block text-xs text-slate-500">Off: they come too, marked as not confirmed, so you can find them in Shop › Customers.</span></span></label>
       {% endif %}
       <div class="flex flex-wrap items-center gap-3 border-t border-slate-100 pt-3">
         <button type="submit" class="{{ primary }}">Import {{ sum.products - (sum.skip) }} products</button>

@@ -121,6 +121,13 @@ nothing is made or sent:
 - **Sign-up with an address that has an account** answers as a new sign-up does ("we sent a link to …") and mails the owner a
   link to set a new password instead; the account is not changed. With *Confirm the email address* off a new account is signed in
   at once while a taken address is not, so that setting still tells the two apart.
+- **Robots at sign-up**: a sign-up that fills the hidden field `website` is answered as any other and not made; one sent within
+  3 seconds of opening the page is asked to try again (`ShopFront::SIGNUP_TRAP`, `SIGNUP_SECONDS`). *Confirm the email address*
+  is on in a new shop; a shop that was running before 0.1.362 keeps what it had.
+- **Accounts nobody confirmed**: a sign-up that has not confirmed its email and has no order is removed after 7 days
+  (`ShopCustomers::UNCONFIRMED_SECONDS`). Only accounts signed up from 0.1.362 on carry that date; older and imported ones are
+  never removed by themselves. Shop > Customers finds those (*Never ordered*, *Never signed in*, *Not confirmed*) and deletes the
+  ticked ones or all that match; an account with an order or a subscription is always left alone.
 - **Orders**: at most *Orders from one visitor in an hour* (Shop settings > General, 10 by default) from one address and from
   one cart. Card orders, which hold their pieces until paid, at most *Unpaid card orders one visitor may hold* (3) that are
   still waiting.
@@ -132,6 +139,11 @@ nothing is made or sent:
 
 When a request comes through `X-Forwarded-For` from a proxy that is not listed under *Trusted proxies*, every visitor would look
 like the proxy, so the limits by address are left off and only those by email and cart count.
+
+### Forms
+
+A form counts what one address sends (the wait between two messages, and how many in an hour) in the same table, and puts what
+looks like spam in a folder of its own: see *Spam* in [forms.md](forms.md).
 
 ### Trusted proxies and the site address
 

@@ -28,7 +28,7 @@ final class WooCommerceImporter
 
     /**
      * @param \Closure(string, string): int $download an address into a file: the answer's status
-     * @param array<string, mixed> $options lang, default_lang, overwrite
+     * @param array<string, mixed> $options lang, default_lang, overwrite, only_customers_with_orders
      */
     public function __construct(
         private WooCommerceReader $reader,
@@ -122,7 +122,7 @@ final class WooCommerceImporter
         }
         $redirects = array_values(array_filter($redirects, static fn(array $r): bool => $r[0] !== '' && $r[0] !== '/' && rtrim($r[0], '/') !== rtrim($r[1], '/')));
 
-        $people = ['new' => [], 'exists' => [], 'invalid' => [], 'no_password' => 0];
+        $people = ['new' => [], 'exists' => [], 'invalid' => [], 'no_password' => 0, 'no_orders' => 0, 'orders_known' => true];
         foreach ($customers as $row) {
             $email = trim($row['email'] ?? '');
             if (filter_var($email, FILTER_VALIDATE_EMAIL) === false) {
@@ -136,6 +136,8 @@ final class WooCommerceImporter
             if (!ShopCustomers::isWordPressHash($row['hash'] ?? '') && password_get_info($row['hash'] ?? '')['algo'] === null) {
                 $people['no_password']++;
             }
+            $people['no_orders'] += self::hasOrdered($row) ? 0 : 1;
+            $people['orders_known'] = $people['orders_known'] && self::ordersOf($row) !== null;
             $people['new'][] = $row;
         }
 
@@ -268,9 +270,13 @@ final class WooCommerceImporter
             if ($this->customers === null) {
                 break;
             }
+            $ordered = self::hasOrdered($row);
+            if (!$ordered && !empty($this->options['only_customers_with_orders'])) {
+                continue;
+            }
             $address = ['first_name' => $row['first_name'] ?? '', 'last_name' => $row['last_name'] ?? '', 'company' => $row['company'] ?? '', 'address' => $row['address'] ?? '', 'address_2' => $row['address_2'] ?? '', 'city' => $row['city'] ?? '', 'postcode' => $row['postcode'] ?? '', 'country' => strtoupper($row['country'] ?? ''), 'phone' => $row['phone'] ?? ''];
             $name = trim(($row['name'] ?? '') !== '' ? (string)$row['name'] : trim(($row['first_name'] ?? '') . ' ' . ($row['last_name'] ?? '')));
-            if ($this->customers->import((string)$row['email'], (string)($row['hash'] ?? ''), $name, (string)($row['phone'] ?? ''), $address, $this->lang()) === 'new') {
+            if ($this->customers->import((string)$row['email'], (string)($row['hash'] ?? ''), $name, (string)($row['phone'] ?? ''), $address, $this->lang(), $ordered, self::ordersOf($row), (int)strtotime(($row['registered'] ?? '') !== '' ? $row['registered'] . ' UTC' : '')) === 'new') {
                 $done['customers']++;
             }
         }
@@ -279,7 +285,8 @@ final class WooCommerceImporter
 
     /**
      * The users' CSV: one row per customer, with a header. The columns are found by their names, as phpMyAdmin or WP All Export
-     * write them: user_email (or email), user_pass (the hash), display_name, first_name, last_name, and the billing_… ones.
+     * write them: user_email (or email), user_pass (the hash), display_name, first_name, last_name, the billing_… ones, orders (how
+     * many the person placed) and user_registered. NULL, as phpMyAdmin writes a missing value, is an empty cell.
      *
      * @return list<array<string, string>>
      */
@@ -297,6 +304,7 @@ final class WooCommerceImporter
             'first_name' => ['first_name', 'billing_first_name'], 'last_name' => ['last_name', 'billing_last_name'], 'company' => ['billing_company'],
             'phone' => ['billing_phone', 'phone'], 'address' => ['billing_address_1'], 'address_2' => ['billing_address_2'], 'city' => ['billing_city'],
             'postcode' => ['billing_postcode'], 'country' => ['billing_country'],
+            'orders' => ['orders', 'orders_count', 'order_count', '_order_count'], 'registered' => ['user_registered', 'registered'],
         ];
         $rows = [];
         while (($cells = fgetcsv($in, null, $delimiter, '"', '')) !== false) {
@@ -307,7 +315,7 @@ final class WooCommerceImporter
             foreach ($map as $key => $names) {
                 foreach ($names as $name) {
                     $i = array_search($name, $header, true);
-                    if ($i !== false && trim((string)($cells[$i] ?? '')) !== '' && !isset($row[$key])) {
+                    if ($i !== false && !in_array(trim((string)($cells[$i] ?? '')), ['', 'NULL'], true) && !isset($row[$key])) {
                         $row[$key] = trim((string)$cells[$i]);
                     }
                 }
@@ -318,6 +326,24 @@ final class WooCommerceImporter
         }
         fclose($in);
         return $rows;
+    }
+
+    /** How many orders a row of the CSV says the person placed, null when it does not say. @param array<string, string> $row */
+    private static function ordersOf(array $row): ?int
+    {
+        return ctype_digit($row['orders'] ?? '') ? (int)$row['orders'] : null;
+    }
+
+    /**
+     * Whether a person of the CSV bought something in the old shop: by their orders, or, when the file does not count them, by a
+     * billing address or phone, which WooCommerce keeps from the first order on. Bots' accounts have neither.
+     *
+     * @param array<string, string> $row
+     */
+    private static function hasOrdered(array $row): bool
+    {
+        $orders = self::ordersOf($row);
+        return $orders !== null ? $orders > 0 : trim(($row['address'] ?? '') . ($row['city'] ?? '') . ($row['postcode'] ?? '') . ($row['phone'] ?? '')) !== '';
     }
 
     // ---- inside

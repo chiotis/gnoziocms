@@ -146,7 +146,7 @@ final class WooCommerceImport
     /**
      * Step 3: import what the dry run found.
      *
-     * @param array<string, mixed> $post redirects, overwrite
+     * @param array<string, mixed> $post redirects, overwrite, only_customers_with_orders
      * @return array{ok: bool, message: string}
      */
     public function confirm(array $post): array
@@ -157,7 +157,7 @@ final class WooCommerceImport
         }
         $state['status'] = 'importing';
         $state['run'] = '';
-        $state['options'] = ['redirects' => !empty($post['redirects']), 'overwrite' => !empty($post['overwrite'])];
+        $state['options'] = ['redirects' => !empty($post['redirects']), 'overwrite' => !empty($post['overwrite']), 'only_customers_with_orders' => !empty($post['only_customers_with_orders'])];
         $state['progress'] = ['media_next' => 0, 'media_total' => (int)($state['summary']['media'] ?? 0), 'media_done' => 0, 'media_failed' => [], 'step' => 'pictures'];
         $state['at'] = time();
         $this->save($state);
@@ -299,6 +299,8 @@ final class WooCommerceImport
             'customers_new' => count($plan['customers']['new']),
             'customers_exist' => count($plan['customers']['exists']),
             'customers_invalid' => count($plan['customers']['invalid']),
+            'customers_no_orders' => $plan['customers']['no_orders'],
+            'customers_orders_known' => $plan['customers']['orders_known'],
             'customers_no_password' => $plan['customers']['no_password'],
         ];
         $state['at'] = time();
@@ -396,7 +398,7 @@ final class WooCommerceImport
     private function importer(array $state): WooCommerceImporter
     {
         $keys = $this->secrets->of(self::SECRETS);
-        return ($this->makeImporter)((string)$state['site'], (string)($keys['consumer_key'] ?? ''), (string)($keys['consumer_secret'] ?? ''), ['lang' => (string)$state['lang'], 'overwrite' => !empty($state['options']['overwrite']), 'allow_local' => !empty($state['allow_local'])]);
+        return ($this->makeImporter)((string)$state['site'], (string)($keys['consumer_key'] ?? ''), (string)($keys['consumer_secret'] ?? ''), ['lang' => (string)$state['lang'], 'overwrite' => !empty($state['options']['overwrite']), 'only_customers_with_orders' => !empty($state['options']['only_customers_with_orders']), 'allow_local' => !empty($state['allow_local'])]);
     }
 
     /** @return array<string, mixed>|null */

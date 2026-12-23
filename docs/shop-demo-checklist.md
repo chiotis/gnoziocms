@@ -117,7 +117,8 @@ On a **copy** of the demo site, never the live one:
 - [ ] Read keys made in the WooCommerce shop (Settings › Advanced › REST API, *Read*).
 - [ ] In a terminal: `read -s WC_KEY; read -s WC_SECRET; export WC_KEY WC_SECRET`, then
       `php scripts/import-woocommerce.php https://old-shop.example` (the dry run). Read the counts and `storage/import/report.txt`.
-- [ ] With the customers' CSV: `--customers=users.csv`. Delete the CSV afterwards.
+- [ ] With the customers' CSV: `--customers=users.csv`. The dry run says how many never ordered (exactly, with the `orders` column of
+      the query on the import screen); `--only-customers-with-orders` leaves them out. Delete the CSV afterwards.
 - [ ] `--apply --redirects=apply`. Then look: categories nested right, variants and prices, pictures, stock.
 - [ ] An imported customer signs in with their **old** password.
 - [ ] An old `/product/…` and `/product-category/…` address redirects to the new page.

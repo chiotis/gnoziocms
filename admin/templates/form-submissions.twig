@@ -10,12 +10,16 @@
   {% set icon_danger = 'rounded-md p-1.5 text-red-500 hover:bg-red-50 hover:text-red-600' %}
   {% set icon_plain = 'rounded-md p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700' %}
   {% set archived_view = view == 'archived' %}
-  {% set base_query = {'slug': form.slug}|merge(archived_view ? {'view': 'archived'} : {})|merge(filters|filter(v => v != ''))|merge(per_page != 25 ? {'per_page': per_page} : {}) %}
+  {% set spam_view = view == 'spam' %}
+  {% set view_query = view ? '&view=' ~ view : '' %}
+  {% set base_query = {'slug': form.slug}|merge(view ? {'view': view} : {})|merge(filters|filter(v => v != ''))|merge(per_page != 25 ? {'per_page': per_page} : {}) %}
   {% set view_tab = 'inline-flex items-center gap-1.5 border-b-2 px-3 py-2 text-sm font-medium no-underline' %}
 
   {{ ui.flash(deleted_count > 0 ? ((deleted_count == 1 ? 'Submission deleted.' : deleted_count ~ ' submissions deleted.') ~ (deleted_files > 0 ? ' ' ~ (deleted_files == 1 ? '1 file' : deleted_files ~ ' files') ~ ' deleted with ' ~ (deleted_count == 1 ? 'it.' : 'them.') : '')) : '', 'success') }}
   {{ ui.flash(archived_count > 0 ? (archived_count == 1 ? 'Submission archived. It is under Archived, with its files.' : archived_count ~ ' submissions archived. They are under Archived, with their files.') : '', 'success') }}
   {{ ui.flash(restored_count > 0 ? (restored_count == 1 ? 'Submission restored.' : restored_count ~ ' submissions restored.') : '', 'success') }}
+  {{ ui.flash(spammed_count > 0 ? (spammed_count == 1 ? 'Submission moved to Spam.' : spammed_count ~ ' submissions moved to Spam.') : '', 'success') }}
+  {{ ui.flash(unspammed_count > 0 ? (unspammed_count == 1 ? 'Submission moved to the inbox.' : unspammed_count ~ ' submissions moved to the inbox.') : '', 'success') }}
   {{ ui.flash(error, 'error') }}
 
   <div class="mb-2 flex items-center gap-2 text-sm text-slate-400">
@@ -33,7 +37,7 @@
     <div class="flex flex-wrap items-center gap-2">
       {{ ui.filter_button('submissionFilter', filters_active) }}
       {% if can('exports.manage') %}
-        <a class="{{ btn_secondary }}" href="{{ url('admin/forms-export?slug=' ~ form.slug ~ '&lang=' ~ form.lang ~ (archived_view ? '&view=archived' : '')) }}"{% if archived_view %} title="Exports the archived submissions"{% endif %}>
+        <a class="{{ btn_secondary }}" href="{{ url('admin/forms-export?slug=' ~ form.slug ~ '&lang=' ~ form.lang ~ view_query) }}"{% if view %} title="Exports the {{ archived_view ? 'archived submissions' : 'submissions in Spam' }}"{% endif %}>
           <svg class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M12 3v12m0 0l-4-4m4 4l4-4M4 19h16"/></svg>
           Export CSV
         </a>
@@ -44,14 +48,16 @@
 
   {# The new submissions, and the ones put aside: archiving takes a submission out of the list and the counts, and keeps it with its files. #}
   <nav class="mb-4 flex gap-1 border-b border-slate-200" aria-label="Which submissions">
-    <a href="{{ url('admin/form-submissions?slug=' ~ form.slug) }}" class="{{ view_tab }} {{ archived_view ? 'border-transparent text-slate-500 hover:text-slate-800' : 'border-blue-600 text-slate-900' }}"{% if not archived_view %} aria-current="page"{% endif %}>Inbox <span class="rounded-full bg-slate-100 px-1.5 text-xs text-slate-600">{{ inbox_total|number_format }}</span></a>
+    <a href="{{ url('admin/form-submissions?slug=' ~ form.slug) }}" class="{{ view_tab }} {{ view ? 'border-transparent text-slate-500 hover:text-slate-800' : 'border-blue-600 text-slate-900' }}"{% if not view %} aria-current="page"{% endif %}>Inbox <span class="rounded-full bg-slate-100 px-1.5 text-xs text-slate-600">{{ inbox_total|number_format }}</span></a>
     <a href="{{ url('admin/form-submissions?slug=' ~ form.slug ~ '&view=archived') }}" class="{{ view_tab }} {{ archived_view ? 'border-blue-600 text-slate-900' : 'border-transparent text-slate-500 hover:text-slate-800' }}"{% if archived_view %} aria-current="page"{% endif %}>Archived <span class="rounded-full bg-slate-100 px-1.5 text-xs text-slate-600">{{ archived_total|number_format }}</span></a>
+    <a href="{{ url('admin/form-submissions?slug=' ~ form.slug ~ '&view=spam') }}" class="{{ view_tab }} {{ spam_view ? 'border-blue-600 text-slate-900' : 'border-transparent text-slate-500 hover:text-slate-800' }}"{% if spam_view %} aria-current="page"{% endif %}>Spam <span class="rounded-full bg-slate-100 px-1.5 text-xs text-slate-600">{{ spam_total|number_format }}</span></a>
   </nav>
+  {% if spam_view %}<p class="mb-4 text-xs text-slate-500">Messages that looked like spam. Nobody was emailed about them, and each is deleted after {{ spam_days }} days. Move a real one to the inbox and answer it from there.</p>{% endif %}
 
   <div id="submissionFilter" class="mb-4 rounded-lg border border-slate-200 bg-white p-4 {{ filters_active ? '' : 'hidden' }}">
     <form method="get" action="{{ url('admin/form-submissions') }}" class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
       <input type="hidden" name="slug" value="{{ form.slug }}">
-      {% if archived_view %}<input type="hidden" name="view" value="archived">{% endif %}
+      {% if view %}<input type="hidden" name="view" value="{{ view }}">{% endif %}
       <label class="block">
         <span class="mb-1 block text-sm font-medium text-slate-700">Search</span>
         <input type="text" name="q" value="{{ filters.q }}" placeholder="Name, email, message…" class="{{ input_class }}">
@@ -80,7 +86,7 @@
         </label>
       {% endif %}
       <div class="flex justify-end gap-2 sm:col-span-2 lg:col-span-4">
-        <a href="{{ url('admin/form-submissions?slug=' ~ form.slug ~ (archived_view ? '&view=archived' : '')) }}" class="rounded-md px-3 py-1.5 text-sm font-medium text-slate-600 hover:bg-slate-100">Reset</a>
+        <a href="{{ url('admin/form-submissions?slug=' ~ form.slug ~ view_query) }}" class="rounded-md px-3 py-1.5 text-sm font-medium text-slate-600 hover:bg-slate-100">Reset</a>
         <button type="submit" class="{{ btn_primary }}">Apply</button>
       </div>
     </form>
@@ -91,12 +97,15 @@
     <input type="hidden" name="slug" value="{{ form.slug }}">
     <input type="hidden" name="return_to" value="{{ current_url }}">
     <div class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-4 py-2.5">
-      <span class="text-sm font-medium text-slate-700">{{ total|number_format }} {{ filters_active ? 'matching' : '' }} {{ archived_view ? 'archived ' : '' }}submission{{ total == 1 ? '' : 's' }}</span>
+      <span class="text-sm font-medium text-slate-700">{{ total|number_format }} {{ filters_active ? 'matching' : '' }} {{ archived_view ? 'archived ' : '' }}submission{{ total == 1 ? '' : 's' }}{{ spam_view ? ' in Spam' : '' }}</span>
       <div class="flex items-center gap-2">
         {% if rows is not empty %}
           {% if archived_view %}
             <button type="submit" name="submission_action" value="bulk_restore" class="{{ btn_secondary }}">Restore selected</button>
+          {% elseif spam_view %}
+            <button type="submit" name="submission_action" value="bulk_unspam" class="{{ btn_secondary }}">Not spam</button>
           {% else %}
+            <button type="submit" name="submission_action" value="bulk_spam" class="{{ btn_secondary }}">Move to Spam</button>
             <button type="submit" name="submission_action" value="bulk_archive" class="{{ btn_secondary }}">Archive selected</button>
           {% endif %}
           <button type="submit" name="submission_action" value="bulk_delete" class="{{ btn_danger }}" data-confirm="Delete the selected submissions? This cannot be undone." data-confirm-button="Delete" data-bulk-delete>Delete selected</button>
@@ -105,7 +114,9 @@
     </div>
 
     {% if rows is empty %}
-      {% if archived_view %}
+      {% if spam_view %}
+        {{ ui.empty_state(filters_active ? 'Nothing in Spam matches these filters' : 'No spam', filters_active ? 'Try a wider date range or clear the search.' : 'Messages that look like spam are put here instead of the inbox.') }}
+      {% elseif archived_view %}
         {{ ui.empty_state(filters_active ? 'No archived submissions match these filters' : 'Nothing is archived', filters_active ? 'Try a wider date range or clear the search.' : 'Archive a submission you have dealt with: it leaves the inbox and stays here, with its files, until you restore or delete it.') }}
       {% else %}
         {{ ui.empty_state(filters_active ? 'No submissions match these filters' : 'No submissions yet', filters_active ? 'Try a wider date range or clear the search.' : 'Submissions appear here once visitors send this form.') }}
@@ -142,8 +153,8 @@
                     <button type="button" data-offcanvas-open="submission-{{ row.id }}" class="{{ icon_button }}" title="View" aria-label="View submission from {{ row.title }}">
                       <svg class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="1.7" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M2.5 12S6 5 12 5s9.5 7 9.5 7-3.5 7-9.5 7-9.5-7-9.5-7z"/><circle cx="12" cy="12" r="3"/></svg>
                     </button>
-                    {% if archived_view %}
-                      <button type="submit" form="archive-submission-{{ row.id }}" class="{{ icon_plain }}" title="Restore" aria-label="Restore submission from {{ row.title }}">
+                    {% if view %}
+                      <button type="submit" form="archive-submission-{{ row.id }}" class="{{ icon_plain }}" title="{{ spam_view ? 'Not spam' : 'Restore' }}" aria-label="{{ spam_view ? 'Not spam: move the submission to the inbox, from' : 'Restore submission from' }} {{ row.title }}">
                         <svg class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="1.7" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M9 14L4 9l5-5M4 9h10a6 6 0 010 12h-3"/></svg>
                       </button>
                     {% else %}
@@ -188,7 +199,7 @@
     <form id="archive-submission-{{ row.id }}" method="post" action="{{ url('admin/form-submissions') }}" hidden>
       {{ csrf_field() }}
       <input type="hidden" name="slug" value="{{ form.slug }}">
-      <input type="hidden" name="submission_action" value="{{ archived_view ? 'restore' : 'archive' }}">
+      <input type="hidden" name="submission_action" value="{{ spam_view ? 'unspam' : (archived_view ? 'restore' : 'archive') }}">
       <input type="hidden" name="id" value="{{ row.id }}">
       <input type="hidden" name="return_to" value="{{ current_url }}">
     </form>
@@ -206,6 +217,7 @@
           </button>
         </div>
         <div class="scroll-thin flex-1 overflow-y-auto px-4 py-4">
+          {% if row.spam_reason and spam_view %}<p class="mb-3 rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-900">Why it is here: {{ row.spam_reason }}.</p>{% endif %}
           <dl class="space-y-3">
             {% for field in row.fields %}
               {% if field.value and row.files|filter(g => g.label == field.label)|length %}{% else %}
@@ -246,7 +258,7 @@
             <span></span>
           {% endif %}
           <span class="flex gap-2">
-            <button type="submit" form="archive-submission-{{ row.id }}" class="{{ btn_secondary }}">{{ archived_view ? 'Restore' : 'Archive' }}</button>
+            <button type="submit" form="archive-submission-{{ row.id }}" class="{{ btn_secondary }}">{{ spam_view ? 'Not spam' : (archived_view ? 'Restore' : 'Archive') }}</button>
             <button type="submit" form="delete-submission-{{ row.id }}" class="{{ btn_danger }}">Delete</button>
           </span>
         </div>

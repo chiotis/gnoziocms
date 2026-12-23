@@ -248,7 +248,7 @@
         <section class="{{ section_class }}" data-default-only>
           <div class="{{ section_header_class }}">
             <h2 class="text-sm font-semibold text-slate-900">Spam protection</h2>
-            <p class="mt-0.5 text-xs text-slate-500">A hidden field that only robots fill in, and a pause between sends.</p>
+            <p class="mt-0.5 text-xs text-slate-500">A hidden field that only robots fill in, a pause between sends from the same IP address, and a Spam folder.</p>
           </div>
           <div class="grid gap-3 sm:grid-cols-2">
             <label class="block">
@@ -260,6 +260,8 @@
               <input type="number" name="form_rate_limit_seconds" value="{{ form_settings.rate_limit_seconds }}" min="0" class="{{ input_class }}">
             </label>
           </div>
+          <input type="hidden" name="form_spam_filter" value="0">
+          {{ ui.toggle('form_spam_filter', form_settings.spam_filter, 'Put suspicious messages in Spam', 'They are not emailed to you, and wait under Submissions › Spam for 30 days. A form that keeps no answers emails them marked [Spam?] instead.') }}
         </section>
       </div>
     </div>

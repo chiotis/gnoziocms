@@ -439,6 +439,7 @@ return [
     'shop.err_signup_email' => 'Write a valid email address.',
     'shop.err_signup_taken' => 'There is already an account with this email. Sign in, or ask for a new password.',
     'shop.err_signup_password' => 'The password needs at least 8 characters.',
+    'shop.err_too_quick' => 'That was very quick. Please fill in the form and send it once more.',
     'shop.check_email' => 'We sent a link to {email}. Follow it to confirm your address.',
     'shop.or' => 'or',
     'shop.with_google' => 'Continue with Google',

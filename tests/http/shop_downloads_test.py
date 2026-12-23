@@ -79,6 +79,7 @@ Ring.
 """)
 root.submit('/admin/shop-settings?tab=general', has_field('order_prefix'), {'store_name': 'Aleon', 'order_prefix': 'DL', 'store_email': 'orders@example.test', 'guest_checkout': '1', 'terms_page': ''})
 root.submit('/admin/shop-settings?tab=shipping', has_field('tab'), {'zones[0][name]': 'Greece', 'zones[0][countries]': 'GR', 'zones[0][methods][0][kind]': 'flat', 'zones[0][methods][0][label][el]': 'Courier', 'zones[0][methods][0][cost]': '3'})
+root.submit('/admin/shop-settings?tab=accounts', has_field('tab'), {'verify': None})
 root.submit('/admin/shop-settings?tab=payments', has_field('tab'), {'bank_transfer[enabled]': '1', 'bank_transfer[accounts]': 'Eurobank GR16 0260', 'cod[enabled]': '1'})
 
 # ---- Shop > Files

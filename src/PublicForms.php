@@ -6,7 +6,7 @@ namespace GnozioCMS;
 
 /**
  * Forms on the public site: what happens when one is sent (the honeypot, the wait between submissions, checking
- * the fields, storing the submission, the emails, where the visitor goes next), the variables a form needs to be
+ * the fields, telling spam (FormSpam), storing the submission, the emails, where the visitor goes next), the variables a form needs to be
  * shown, and the [form slug="..."] shortcode that places one inside text. Nothing here reads the request, the
  * session or sends mail itself: the caller passes the request in and the things to do in as closures.
  */
@@ -18,7 +18,8 @@ final class PublicForms
      * @param \Closure(string): string $absoluteUrl the full address of a public path
      * @param \Closure(string, string, string, array<string, string>, array<int, array{path: string, name: string, mime: string}>): void $send sends one email: to, subject, body, headers, files to attach
      * @param \Closure(string, int): bool $rateLimited whether this visitor sent that form less than that many seconds ago
-     * @param \Closure(string): void $markSent notes that this visitor just sent that form
+     * @param \Closure(string, string): void $markSent notes that this visitor just sent that form, and the text they sent (FormSpam::fingerprint())
+     * @param (\Closure(string, string): array{hour: int, repeats: int})|null $history for a form and such a text: how many this visitor sent in the last hour, and how often the text came within a day
      */
     public function __construct(
         private FormProcessor $processor,
@@ -28,7 +29,8 @@ final class PublicForms
         private \Closure $absoluteUrl,
         private \Closure $send,
         private \Closure $rateLimited,
-        private \Closure $markSent
+        private \Closure $markSent,
+        private ?\Closure $history = null
     ) {
     }
 
@@ -55,13 +57,15 @@ final class PublicForms
         }
         $honeypot = (string)($form->meta['antispam']['honeypot'] ?? $settings['forms']['antispam']['honeypot'] ?? 'website');
         $rateLimit = (int)($form->meta['antispam']['rate_limit_seconds'] ?? $settings['forms']['antispam']['rate_limit_seconds'] ?? 0);
+        $shownAt = is_scalar($request['post']['form_shown'] ?? null) ? max(0, (int)$request['post']['form_shown']) : 0;
+        $spam = '';
         $redirectDefault = (string)($form->meta['redirect_url'] ?? '');
         if ($redirectDefault === '') {
             $redirectDefault = '/' . ltrim($currentPath, '/');
         }
         $success = isset($request['get']['sent']) && (string)($request['get']['form'] ?? '') === $form->slug;
         // By reference: the values, errors and success change as the request is dealt with.
-        $state = function () use (&$fields, &$values, &$errors, &$success, &$message, &$honeypot, &$redirectDefault, $paths, $form, $lang): array {
+        $state = function () use (&$fields, &$values, &$errors, &$success, &$message, &$honeypot, &$redirectDefault, &$spam, $shownAt, $paths, $form, $lang): array {
             return [
                 'fields' => $fields,
                 'values' => $values,
@@ -71,6 +75,9 @@ final class PublicForms
                 'action' => $paths->publicPath('forms', $form->slug, $lang),
                 'honeypot' => $honeypot,
                 'redirect' => $redirectDefault,
+                // A form shown again after a mistake keeps the time it was first drawn; correcting one field is quick.
+                'shown' => $errors !== [] && $shownAt > 0 ? $shownAt : time(),
+                'spam' => $spam !== '',
             ];
         };
         $result = fn(string $location = ''): array => ['state' => $state(), 'location' => $location];
@@ -102,6 +109,12 @@ final class PublicForms
             return $result();
         }
 
+        $text = FormSpam::fingerprint($fields, $values);
+        if (Format::isTruthy($form->meta['antispam']['filter'] ?? $settings['forms']['antispam']['filter'] ?? true)) {
+            $before = $this->history !== null ? ($this->history)($form->slug, $text) : ['hour' => 0, 'repeats' => 0];
+            $spam = FormSpam::reason($fields, $values, $shownAt, time(), $before['hour'], $before['repeats']);
+        }
+
         // A form with a file field always keeps its submissions: the files are kept with them and reached from them.
         $stores = $hasFileField || Format::isTruthy($form->meta['store_submissions'] ?? $settings['forms']['store_submissions'] ?? true);
         $id = $stores ? $this->submissions->newId() : '';
@@ -121,7 +134,11 @@ final class PublicForms
             }
         }
         if ($stores) {
-            $this->submissions->store($form->slug, $this->processor->record($form, $values, $request['ip'], $request['agent'], $kept), $id);
+            $record = $this->processor->record($form, $values, $request['ip'], $request['agent'], $kept);
+            if ($spam !== '') {
+                $this->submissions->pruneSpam($form->slug);
+            }
+            $this->submissions->store($form->slug, $spam !== '' ? $record + ['spam_reason' => $spam] : $record, $id, $spam !== '' ? FormSubmissionRepository::SPAM : FormSubmissionRepository::INBOX);
         }
         $formUrl = ($this->absoluteUrl)($paths->publicPath('forms', $form->slug, $lang));
         $siteMail = is_array($settings['forms']['notifications'] ?? null) ? $settings['forms']['notifications'] : [];
@@ -136,9 +153,17 @@ final class PublicForms
             }
         }
         foreach ($this->processor->emails($form, $values, $fields, $siteMail, $formUrl, $upload) as $mail) {
+            if ($spam !== '') {
+                // What is kept in Spam is emailed to nobody. A form that keeps nothing still tells its owner, marked, or the
+                // message would be lost; the visitor's automatic reply never goes out, since the address may be someone else's.
+                if ($stores || $mail['auto_reply']) {
+                    continue;
+                }
+                $mail['subject'] = '[Spam?] ' . $mail['subject'];
+            }
             ($this->send)($mail['to'], $mail['subject'], $mail['body'], $mail['headers'], $mail['attachments']);
         }
-        ($this->markSent)($form->slug);
+        ($this->markSent)($form->slug, $text);
         $success = true;
 
         $redirect = $this->safeRedirect((string)($request['post']['redirect_url'] ?? ''), (string)($settings['base_url'] ?? ''));
@@ -243,6 +268,7 @@ final class PublicForms
             'form_message' => $message,
             'form_action' => $action === '/' ? '' : $action,
             'form_honeypot' => (string)($form->meta['antispam']['honeypot'] ?? $settings['forms']['antispam']['honeypot'] ?? 'website'),
+            'form_shown' => (int)($state['shown'] ?? time()),
             'form_redirect' => $redirect !== '' ? $redirect : '/' . ltrim($currentPath, '/'),
         ];
     }

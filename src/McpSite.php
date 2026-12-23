@@ -762,6 +762,9 @@ final class McpSite
             'form_honeypot' => (string)($antispam['honeypot'] ?? ($new ? 'website' : '')),
             'form_rate_limit_seconds' => (string)($antispam['rate_limit_seconds'] ?? ($new ? '20' : '')),
         ];
+        if (array_key_exists('filter', $antispam)) {
+            $post['form_spam_filter'] = Format::isTruthy($antispam['filter']) ? '1' : '0';
+        }
         if (!$new) {
             $post['original_slug'] = $item->slug;
             $post['original_lang'] = $item->lang;

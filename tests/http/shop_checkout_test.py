@@ -129,7 +129,10 @@ check('Payments is saved', 'done=ok' in (hdr.get('Location') or ''), hdr.get('Lo
 st, _, html = root.get('/admin/shop-settings?tab=payments')
 check('with the accounts, the fee and the zone ticked', 'Eurobank GR16' in html and 'value="2.00"' in html and re.search(r'value="' + zone_greece + r'"[^>]*checked', html) is not None)
 st, _, html = root.get('/admin/shop-settings?tab=accounts')
-check('the Accounts tab: sign-up on, confirming off', re.search(r'name="signup" value="1"[^>]*checked', html) is not None and re.search(r'name="verify" value="1"[^>]*checked', html) is None)
+check('the Accounts tab of a new shop: sign-up on, confirming on', re.search(r'name="signup" value="1"[^>]*checked', html) is not None and re.search(r'name="verify" value="1"[^>]*checked', html) is not None)
+root.submit('/admin/shop-settings?tab=accounts', has_field('tab'), {'verify': None})
+st, _, html = root.get('/admin/shop-settings?tab=accounts')
+check('confirming switched off stays off', re.search(r'name="verify" value="1"[^>]*checked', html) is None)
 
 # ---- coupons
 st, hdr, _ = root.submit('/admin/shop-coupons?new=1', has_field('code'), {'code': 'spring', 'kind': 'percent', 'amount': '10', 'active': '1', 'usage_limit': '5'})
@@ -453,6 +456,37 @@ st, _, html = here.get('/account')
 check('changing the password in the details keeps that browser signed in', 'action="/account/signout"' in html)
 st, _, html = there.get('/account')
 check('and signs out the other one too', 'action="/account/signin"' in html)
+
+# ---- robots signing up, and clearing them away
+db("delete from action_limits")
+root.submit('/admin/shop-settings?tab=accounts', has_field('tab'), {'verify': None})
+def signup_now(client, email, more=()):
+    token = re.search(r'name="_csrf" value="([0-9a-f]+)"', client.get('/account')[2]).group(1)
+    return client.request('/account/signup', data=[('_csrf', token), ('return', 'account'), ('name', 'Bot'), ('email', email), ('password', 'a long password')] + list(more))
+known = lambda email: db("select count(*) from shop_customers where email = '%s'" % email)[0][0]
+bot = Client()
+st, hdr, _ = signup_now(bot, 'bot1@example.test')
+check('a sign-up as soon as the page opens is not made, and says to try again', known('bot1@example.test') == 0 and 'πολύ γρήγορα' in flash_of(bot, hdr))
+import time as _time
+_time.sleep(3.1)
+st, hdr, _ = signup_now(bot, 'bot1@example.test', [('website', 'http://spam.test')])
+check('one that fills the hidden field is answered as any other, and not made', known('bot1@example.test') == 0 and 'Στείλαμε σύνδεσμο' in flash_of(bot, hdr) and mails_to('bot1@example.test') == 0)
+signup_now(bot, 'bot1@example.test')
+check('the same browser a little later may', known('bot1@example.test') == 1)
+db("insert into shop_customers (email, name, created_at) values ('bot2@example.test', 'B2', 1000), ('bot3@example.test', 'B3', 1000)")
+buyer = db("select c.id from shop_customers c join shop_orders o on o.customer_id = c.id limit 1")[0][0]
+st, _, html = root.get('/admin/shop-customers?f[]=no_orders&f[]=not_confirmed')
+check('the filters find them', st == 200 and all('bot%d@example.test' % i in html for i in (1, 2, 3)) and 'Delete all' in html and 'eleni@example.test' not in html, st)
+bulk = lambda f: any(x[0] == 'ids[]' for x in f['fields']) or ('data-confirm' in f['attrs'] and any(x == ['action', 'bulk_delete'] or tuple(x) == ('action', 'bulk_delete') for x in f['fields']) and not any(x[0] == 'all' for x in f['fields']))
+bot2 = db("select id from shop_customers where email = 'bot2@example.test'")[0][0]
+st, hdr, _ = root.submit('/admin/shop-customers', bulk, {'ids[]': [str(bot2), str(buyer)]})
+check('the ticked ones are deleted, but not one with orders', known('bot2@example.test') == 0 and db("select count(*) from shop_customers where id = %d" % buyer)[0][0] == 1 and 'left+alone' in (hdr.get('Location') or ''), hdr.get('Location'))
+st, hdr, _ = root.submit('/admin/shop-customers?f[]=no_orders&f[]=not_confirmed', has_field('all'), {})
+check('all that match are deleted, the rest stay', known('bot1@example.test') == 0 and known('bot3@example.test') == 0 and known('eleni@example.test') == 1, hdr.get('Location'))
+left = db("select count(*) from shop_customers")[0][0]
+token = re.search(r'name="_csrf" value="([0-9a-f]+)"', root.get('/admin/shop-customers')[2]).group(1)
+root.request('/admin/shop-customers', data=[('_csrf', token), ('action', 'bulk_delete'), ('all', '1'), ('up_to', '99999')])
+check('without a filter "all" deletes nobody', db("select count(*) from shop_customers")[0][0] == left)
 
 # ---- an editor
 root.submit('/admin/users-edit', has_field('username'), {'username': 'shop_ed2', 'email': 'shop_ed2@example.test', 'display_name': 'shop_ed2', 'role': 'editor', 'status': 'active', 'password': 'Sturdy-pass-99', 'password_confirm': 'Sturdy-pass-99'})

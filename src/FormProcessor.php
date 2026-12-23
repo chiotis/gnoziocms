@@ -267,7 +267,7 @@ final class FormProcessor
         $messages = [];
         $to = trim((string)($notifications['to'] ?? ''));
         if (Format::isTruthy($notifications['enabled'] ?? false) && $to !== '') {
-            $messages[] = ['to' => $to, 'subject' => $subject, 'body' => $body, 'headers' => $headers, 'attachments' => $attachments];
+            $messages[] = ['to' => $to, 'subject' => $subject, 'body' => $body, 'headers' => $headers, 'attachments' => $attachments, 'auto_reply' => false];
         }
         if (Format::isTruthy($notifications['auto_reply'] ?? false) && $replyEmail !== '') {
             $autoSubject = self::fill(trim((string)($notifications['auto_reply_subject'] ?? '')), $values, $fields);
@@ -278,7 +278,7 @@ final class FormProcessor
             if (Format::isTruthy($notifications['auto_reply_include'] ?? false)) {
                 $autoMessage .= "\n\n---\n\n" . $visitorBody;
             }
-            $messages[] = ['to' => $replyEmail, 'subject' => $autoSubject !== '' ? $autoSubject : 'Thanks for your message', 'body' => $autoMessage, 'headers' => ['From' => $fromHeader], 'attachments' => []];
+            $messages[] = ['to' => $replyEmail, 'subject' => $autoSubject !== '' ? $autoSubject : 'Thanks for your message', 'body' => $autoMessage, 'headers' => ['From' => $fromHeader], 'attachments' => [], 'auto_reply' => true];
         }
         return $messages;
     }
