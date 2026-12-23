@@ -817,11 +817,26 @@ final class App
             fn(string $key, ?string $fallback = null): string => $this->translate($key, $fallback),
             fn(string $path): string => $this->buildAbsoluteUrl($path),
             fn(string $to, string $subject, string $body, array $headers, array $attachments = []) => $this->sendEmailMessage($to, $subject, $body, $headers, $attachments),
-            fn(string $slug, int $seconds): bool => (time() - (int)($_SESSION['form_rate'][$slug] ?? 0)) < $seconds,
-            function (string $slug): void {
+            // By the visitor's address, since a robot that drops its cookies has a new session every time; and by the session, for
+            // when the address cannot be told.
+            fn(string $slug, int $seconds): bool => (time() - (int)($_SESSION['form_rate'][$slug] ?? 0)) < $seconds
+                || (new ActionLimit($this->systemDatabase))->reached('form.sent', $this->formVisitor($slug), 1, $seconds),
+            function (string $slug, string $text): void {
                 $_SESSION['form_rate'][$slug] = time();
+                (new ActionLimit($this->systemDatabase))->record('form.sent', $this->formVisitor($slug), $text !== '' ? 'text:' . $slug . ':' . $text : '');
+            },
+            function (string $slug, string $text): array {
+                $limits = new ActionLimit($this->systemDatabase);
+                return ['hour' => $limits->count('form.sent', $this->formVisitor($slug), 3600), 'repeats' => $text !== '' ? $limits->count('form.sent', 'text:' . $slug . ':' . $text, 86400) : 0];
             }
         );
+    }
+
+    /** The visitor as the limits of a form count them, '' when their address cannot be told. */
+    private function formVisitor(string $slug): string
+    {
+        $address = $this->visitorAddress();
+        return $address !== '' ? 'ip:' . $slug . ':' . $address : '';
     }
 
     private function settingsAdmin(): SettingsAdmin
@@ -1193,6 +1208,7 @@ final class App
                 'form_message' => $formState['message'],
                 'form_action' => $formState['action'],
                 'form_honeypot' => $formState['honeypot'],
+                'form_shown' => $formState['shown'],
                 'form_redirect' => $formState['redirect'],
             ] + $viewDefaults + [
                 'alternate_urls' => $alternates['urls'],
@@ -3711,7 +3727,7 @@ final class App
             return;
         }
 
-        $export = $this->formsAdmin()->export($form, (string)($this->settings['title'] ?? ''), (string)($_GET['view'] ?? '') === 'archived');
+        $export = $this->formsAdmin()->export($form, (string)($this->settings['title'] ?? ''), FormsAdmin::box($_GET));
         $this->logActivity('forms.export', 'info', 'forms', $slug . ':' . $lang, 'Form submissions exported.', [
             'slug' => $slug,
             'lang' => $lang,
@@ -4086,11 +4102,7 @@ final class App
                 $this->rebuildContentIndex();
                 $this->frontCache()->purgeAll();
             },
-            visitorAddress: function (): string {
-                // Behind a proxy the site does not trust, every visitor looks like the proxy: limits by address are left off.
-                $origin = $this->requestOrigin();
-                return $origin->viaTrustedProxy() || !isset($_SERVER['HTTP_X_FORWARDED_FOR']) ? $origin->clientIp() : '';
-            },
+            visitorAddress: fn(): string => $this->visitorAddress(),
         );
     }
 
@@ -4899,6 +4911,8 @@ final class App
                 $messages = [
                     'delete' => ['forms.submission_delete', 'warning', $count === 1 ? 'Form submission deleted.' : 'Form submissions deleted.'],
                     'archive' => ['forms.submission_archive', 'info', $count === 1 ? 'Form submission archived.' : 'Form submissions archived.'],
+                    'spam' => ['forms.submission_spam', 'info', $count === 1 ? 'Form submission moved to Spam.' : 'Form submissions moved to Spam.'],
+                    'unspam' => ['forms.submission_unspam', 'info', $count === 1 ? 'Form submission moved from Spam to the inbox.' : 'Form submissions moved from Spam to the inbox.'],
                     'restore' => ['forms.submission_restore', 'info', $count === 1 ? 'Form submission restored.' : 'Form submissions restored.'],
                 ][$result['action']];
                 $this->logActivity($messages[0], $messages[1], 'forms', $slug, $messages[2], [
@@ -4913,11 +4927,11 @@ final class App
             if (!str_starts_with($return, '/admin/form-submissions')) {
                 $query = [];
             }
-            unset($query['deleted'], $query['archived'], $query['restored'], $query['error'], $query['files']);
-            $done = ['delete' => 'deleted', 'archive' => 'archived', 'restore' => 'restored'][$result['action']] ?? '';
+            unset($query['deleted'], $query['archived'], $query['restored'], $query['spammed'], $query['unspammed'], $query['error'], $query['files']);
+            $done = ['delete' => 'deleted', 'archive' => 'archived', 'restore' => 'restored', 'spam' => 'spammed', 'unspam' => 'unspammed'][$result['action']] ?? '';
             $query = ['slug' => $slug] + $query + ($count > 0 && $done !== ''
                 ? [$done => $count] + ($result['files'] > 0 ? ['files' => $result['files']] : [])
-                : ['error' => $result['action'] === 'delete' || $result['action'] === '' ? 'Nothing was deleted.' : 'Nothing was ' . ($result['action'] === 'archive' ? 'archived.' : 'restored.')]);
+                : ['error' => $result['action'] === 'delete' || $result['action'] === '' ? 'Nothing was deleted.' : 'Nothing was ' . (['archive' => 'archived.', 'restore' => 'restored.'][$result['action']] ?? 'moved.')]);
             $this->redirect('/admin/form-submissions?' . http_build_query($query));
             return;
         }
@@ -4944,9 +4958,13 @@ final class App
             'deleted_files' => (int)($_GET['files'] ?? 0),
             'archived_count' => (int)($_GET['archived'] ?? 0),
             'restored_count' => (int)($_GET['restored'] ?? 0),
-            'view' => $page['archived'] ? 'archived' : '',
+            'spammed_count' => (int)($_GET['spammed'] ?? 0),
+            'unspammed_count' => (int)($_GET['unspammed'] ?? 0),
+            'spam_days' => FormSubmissionRepository::SPAM_DAYS,
+            'view' => $page['view'],
             'inbox_total' => $page['inbox_total'],
             'archived_total' => $page['archived_total'],
+            'spam_total' => $page['spam_total'],
             'has_file_field' => $page['has_file_field'],
             'error' => trim((string)($_GET['error'] ?? '')),
             'current_url' => $this->currentRequestPath(),
@@ -5473,6 +5491,13 @@ final class App
     private function clientIpAddress(): string
     {
         return $this->requestOrigin()->clientIp();
+    }
+
+    /** The visitor's address for limits, '' when a proxy that is not listed stands in front, since every visitor would look like it. */
+    private function visitorAddress(): string
+    {
+        $origin = $this->requestOrigin();
+        return $origin->viaTrustedProxy() || !isset($_SERVER['HTTP_X_FORWARDED_FOR']) ? $origin->clientIp() : '';
     }
 
     /**
@@ -6163,14 +6188,14 @@ final class App
             'method' => (string)($_SERVER['REQUEST_METHOD'] ?? 'GET'),
             'get' => $_GET,
             'post' => $_POST,
-            'ip' => (string)($_SERVER['REMOTE_ADDR'] ?? ''),
+            'ip' => $this->clientIpAddress(),
             'agent' => (string)($_SERVER['HTTP_USER_AGENT'] ?? ''),
             'files' => $_FILES,
             'overflow' => $this->requestOverflowed(),
         ]);
-        // A form that was sent now (not the page that thanks for it, shown again, and not a robot's catch in the honeypot) is a goal.
+        // A form that was sent now (not the page that thanks for it, shown again, not a robot's catch in the honeypot, and not what looks like spam) is a goal.
         $honeypot = (string)($result['state']['honeypot'] ?? '');
-        if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && !empty($result['state']['success']) && ($honeypot === '' || trim((string)($_POST[$honeypot] ?? '')) === '')) {
+        if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && !empty($result['state']['success']) && empty($result['state']['spam']) && ($honeypot === '' || trim((string)($_POST[$honeypot] ?? '')) === '')) {
             $this->analyticsGoal('form', $form->slug, $currentPath);
         }
         if ($result['location'] !== '') {

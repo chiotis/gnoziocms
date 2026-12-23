@@ -1,4 +1,4 @@
-import glob, json, os, re, subprocess, sys
+import glob, json, os, re, sqlite3, subprocess, sys
 sys.path.insert(0, '.')
 from client import Client, has_field
 
@@ -47,6 +47,8 @@ check('it is sent', st in (200, 302, 303), st)
 files = glob.glob('app/content/forms-submissions/contact/*.json')
 rec = json.load(open(files[0], encoding='utf-8')) if files else {}
 check('the submission is kept under the one form, with the language it was shown in', len(files) == 1 and rec.get('lang') == 'en' and rec.get('form') == 'contact', rec.get('lang'))
+# Another visitor: the wait between two messages goes by the address, which is the same for every client here.
+with sqlite3.connect('app/storage/db/app.sqlite') as limits: limits.execute('delete from action_limits')
 sender2 = Client()
 sender2.submit('/forms/contact', lambda f: any(x[0] == 'form_slug' for x in f['fields']), {'full_name': 'Nikos', 'email': 'n@example.test', 'service': 'other', 'message': 'Γεια', 'consent': '1'})
 st, _, html = root.get('/admin/form-submissions?slug=contact')

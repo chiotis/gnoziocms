@@ -32,6 +32,10 @@ final class ShopFront
     /** Account emails (sign-up, a new password, the confirmation again): at most this many an hour from one address, and to one. */
     public const MAILS_PER_ADDRESS = 6;
     public const MAILS_PER_EMAIL = 3;
+    /** A sign-up sent sooner than this after its page was first shown was not typed by a person. */
+    public const SIGNUP_SECONDS = 3;
+    /** The sign-up form's field that people do not see and robots fill in. */
+    public const SIGNUP_TRAP = 'website';
     public const MAIL_WINDOW = 3600;
     /** Orders placed: at most orders_per_hour (Shop settings) from one address, and from one cart, in an hour. */
     public const ORDER_WINDOW = 3600;
@@ -734,6 +738,19 @@ final class ShopFront
                 return;
             }
             $email = trim((string)($_POST['email'] ?? ''));
+            if (trim(is_scalar($_POST[self::SIGNUP_TRAP] ?? '') ? (string)($_POST[self::SIGNUP_TRAP] ?? '') : 'x') !== '') {
+                // A robot filled the hidden field: it is told what a new account is told, and nothing is made or sent.
+                $this->flash('success', ($this->t)('shop.check_email', $lang, ['email' => $email]));
+                $this->go($prefix . 'account');
+                return;
+            }
+            $shown = (int)($_SESSION['shop_signup_shown'] ?? 0);
+            if ($shown < 1 || time() - $shown < self::SIGNUP_SECONDS) {
+                // Too quick for a person, or the page with the form was never opened. A person's second try goes through.
+                $this->flash('error', ($this->t)('shop.err_too_quick', $lang));
+                $this->go($prefix . 'account?return=' . $return . '#signup');
+                return;
+            }
             // Past the limit nothing is made or sent, and the answer is the one a new account gets.
             if (!$this->mayMail($email)) {
                 $this->flash('success', ($this->t)('shop.check_email', $lang, ['email' => $email]));
@@ -838,6 +855,8 @@ final class ShopFront
                 $this->go($prefix . 'account');
                 return;
             }
+            // When the sign-up form was first shown to this visitor (SIGNUP_SECONDS).
+            $_SESSION['shop_signup_shown'] ??= time();
             $this->accountPage($lang, 'signin', ['return' => $return, 'signup' => $shop['accounts']['signup'], 'google' => $this->googleReady()]);
             return;
         }
@@ -1067,6 +1086,8 @@ final class ShopFront
         session_regenerate_id(true);
         $_SESSION['shop_customer'] = (int)$customer['id'];
         $_SESSION['shop_customer_v'] = (int)($customer['session_version'] ?? 0);
+        unset($_SESSION['shop_signup_shown']);
+        $this->customers->signedIn((int)$customer['id']);
         $token = $this->token(false);
         if ($token !== '') {
             $this->carts->adopt($token, (int)$customer['id']);

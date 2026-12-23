@@ -156,6 +156,7 @@ final class SiteSettings
                 'antispam' => [
                     'honeypot' => 'website',
                     'rate_limit_seconds' => 20,
+                    'filter' => true,
                 ],
             ],
             'menu_locations' => [

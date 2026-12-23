@@ -84,6 +84,7 @@ custom_fields:
 A club.
 """)
 root.submit('/admin/shop-settings?tab=general', has_field('order_prefix'), {'store_name': 'Aleon', 'order_prefix': 'SB', 'store_email': 'orders@example.test', 'guest_checkout': '1', 'terms_page': ''})
+root.submit('/admin/shop-settings?tab=accounts', has_field('tab'), {'verify': None})
 root.submit('/admin/shop-settings?tab=payments', has_field('tab'), {'viva[enabled]': '1', 'viva[demo]': '1', 'viva[merchant_id]': 'aaaa1111-2222-3333-4444-555566667777', 'viva[client_id]': 'client.apps.vivapayments.com', 'bank_transfer[enabled]': '1', 'bank_transfer[accounts]': 'GR16'})
 db("insert or replace into system_meta (key, value, updated_at) values ('shop_secrets', ?, datetime('now'))", (json.dumps({'viva': {'base': FAKE, 'api_key': 'API-KEY-abcdef', 'client_secret': 'CLIENT-SECRET-xyz'}}),))
 

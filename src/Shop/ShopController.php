@@ -122,7 +122,7 @@ final class ShopController
 
     /**
      * The shop's work that does not wait for a shopper: orders whose time to be paid ran out, passwords brought from WordPress
-     * and never used here in six months, cleared, the held stock checked against the open orders, renewals stuck half way put back, and subscriptions whose period has come, charged again (docs/plans/shop-plan.md, section 7). From cron, and, at most once an hour, from the shop's admin screens.
+     * and never used here in six months, cleared, new accounts nobody confirmed in a week removed, the held stock checked against the open orders, renewals stuck half way put back, and subscriptions whose period has come, charged again (docs/plans/shop-plan.md, section 7). From cron, and, at most once an hour, from the shop's admin screens.
      */
     public function tick(bool $throttle = true): int
     {
@@ -140,6 +140,7 @@ final class ShopController
             if ($cleared > 0) {
                 $this->logActivity('shop.imported_passwords_cleared', 'info', 'shop', null, $cleared . ' password(s) brought from WordPress and unused for six months were cleared; those customers set a new one by email.', ['count' => $cleared]);
             }
+            $this->admin()->removeExpiredSignups();
             $orders = $services->orders();
             foreach ($this->shopStock()->reconcile($orders->heldLines()) as $fix) {
                 $this->logActivity('shop.stock_reconciled', 'warning', 'shop', $fix['product_id'], 'The stock held for product ' . $fix['product_id'] . ($fix['variant_key'] !== '' ? ' (' . $fix['variant_key'] . ')' : '') . ' was ' . $fix['was'] . ' but the open orders hold ' . $fix['now'] . '; it was put right.', $fix);
@@ -385,6 +386,18 @@ final class ShopController
         if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && ($_POST['action'] ?? '') === 'delete') {
             $ok = $admin->deleteCustomer((int)($_POST['id'] ?? 0));
             $this->redirect('/admin/shop-customers?' . http_build_query(['done' => $ok ? 'ok' : 'fail', 'msg' => $ok ? 'The customer\'s account is deleted. Their orders stay.' : 'There is no such customer.']));
+            return;
+        }
+        if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && ($_POST['action'] ?? '') === 'bulk_delete') {
+            $result = $admin->deleteCustomers($_POST);
+            $message = $result['deleted'] === 0 ? 'No account was deleted.' : ($result['deleted'] === 1 ? 'One account was deleted.' : $result['deleted'] . ' accounts were deleted.');
+            if ($result['kept'] > 0) {
+                $message .= ' ' . ($result['kept'] === 1 ? 'One was left alone because it has' : $result['kept'] . ' were left alone because they have') . ' orders, here or in the old shop. Such an account is deleted from its own page.';
+            }
+            if ($result['more']) {
+                $message .= ' There are more that match: press Delete all again to go on.';
+            }
+            $this->redirect('/admin/shop-customers?' . http_build_query(['q' => (string)($_POST['q'] ?? ''), 'f' => ShopAdmin::customerFilters($_POST), 'done' => $result['deleted'] > 0 ? 'ok' : 'fail', 'msg' => $message]));
             return;
         }
         $view = $id > 0 ? $admin->customer($id) : $admin->customers($_GET);

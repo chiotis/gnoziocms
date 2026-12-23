@@ -235,6 +235,31 @@ final class SystemDatabase
             }
             $db->exec('CREATE INDEX IF NOT EXISTS idx_email_logs_resend ON email_logs (resend_of)');
         });
+        // Telling customers from fake accounts (ShopCustomers): when an account was brought from another shop and how many orders it
+        // had there (null: not known), and from when a new sign-up nobody confirmed may be removed (0: never, as for every account
+        // from before this).
+        $this->applyMigration($pdo, '202612230002_shop_customer_origin', function (PDO $db): void {
+            $columns = array_column($db->query('PRAGMA table_info(shop_customers)')->fetchAll(PDO::FETCH_ASSOC), 'name');
+            if ($columns === []) {
+                return;
+            }
+            foreach (['imported_at' => 'INTEGER', 'past_orders' => 'INTEGER', 'expires_at' => 'INTEGER NOT NULL DEFAULT 0'] as $name => $type) {
+                if (!in_array($name, $columns, true)) {
+                    $db->exec("ALTER TABLE shop_customers ADD COLUMN {$name} {$type}");
+                }
+            }
+            // An import confirmed an account in the second it made it; only Google does too.
+            $db->exec("UPDATE shop_customers SET imported_at = created_at WHERE imported_at IS NULL AND verified_at = created_at AND google_sub = ''");
+            // New shops ask for the address to be confirmed before the first sign-in. A shop that is already running keeps what it does.
+            $stored = $db->query("SELECT value FROM system_meta WHERE key = 'shop_settings'")->fetchColumn();
+            $running = $stored !== false || (int)$db->query('SELECT COUNT(*) FROM shop_customers')->fetchColumn() > 0 || (int)$db->query('SELECT COUNT(*) FROM shop_orders')->fetchColumn() > 0;
+            $settings = $stored === false ? [] : json_decode((string)$stored, true);
+            if ($running && is_array($settings) && !isset($settings['accounts']['verify'])) {
+                $settings['accounts'] = ['verify' => false] + (is_array($settings['accounts'] ?? null) ? $settings['accounts'] : []);
+                $db->prepare('INSERT OR REPLACE INTO system_meta (key, value, updated_at) VALUES (:key, :value, :now)')
+                    ->execute(['key' => 'shop_settings', 'value' => json_encode($settings, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES), 'now' => gmdate('c')]);
+            }
+        });
     }
 
     /**

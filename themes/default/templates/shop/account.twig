@@ -35,6 +35,7 @@
           {% if signup %}
             <form class="shop-box" id="signup" method="post" action="{{ url(prefix ~ 'account/signup') }}">
               {{ csrf_field() }}<input type="hidden" name="return" value="{{ return }}">
+              <div class="form-honeypot" aria-hidden="true"><label>Leave this field empty <input type="text" name="website" tabindex="-1" autocomplete="off"></label></div>
               <h2 class="shop-box-title">{{ t('shop.create_account', 'Create an account') }}</h2>
               <div class="shop-field"><label for="up-name">{{ t('shop.name', 'Name') }}</label><input id="up-name" name="name" autocomplete="name"></div>
               <div class="shop-field"><label for="up-email">{{ t('shop.email', 'Email') }}</label><input id="up-email" type="email" name="email" autocomplete="email" required></div>

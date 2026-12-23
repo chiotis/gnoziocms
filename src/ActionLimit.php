@@ -25,12 +25,18 @@ final class ActionLimit
     /** Whether the subject has done the action $max times within the last $window seconds. */
     public function reached(string $action, string $subject, int $max, int $window): bool
     {
+        return $subject !== '' && $this->database->isAvailable() && $this->count($action, $subject, $window) >= $max;
+    }
+
+    /** How many times the subject has done the action within the last $window seconds. */
+    public function count(string $action, string $subject, int $window): int
+    {
         if ($subject === '' || !$this->database->isAvailable()) {
-            return false;
+            return 0;
         }
         $stmt = $this->pdo()->prepare('SELECT COUNT(*) FROM action_limits WHERE action = :action AND subject = :subject AND at > :since');
         $stmt->execute(['action' => $action, 'subject' => $this->hash($subject), 'since' => $this->now() - $window]);
-        return (int)$stmt->fetchColumn() >= $max;
+        return (int)$stmt->fetchColumn();
     }
 
     /** Counts one more of the action for each subject given. */

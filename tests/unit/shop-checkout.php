@@ -122,7 +122,7 @@ $zoneId = $shop->all()['shipping'][0]['id'];
 $shop->savePayments(['bank_transfer' => ['enabled' => '1', 'accounts' => "Eurobank GR16 0110 1250 0000 0001 2300 695"], 'cod' => ['enabled' => '1', 'fee' => '2', 'zones' => [$zoneId, 'nope']]]);
 $all = $shop->all();
 check('the payments keep the accounts, the fee and real zones only', [$all['payments']['bank_transfer']['enabled'], $all['payments']['cod']['fee'], $all['payments']['cod']['zones']], [true, 200, [$zoneId]]);
-check('the General tab keeps the shipping that was set', [count($all['shipping']), $all['order_prefix'], $all['accounts']], [1, 'AL', ['signup' => true, 'verify' => false, 'google' => false, 'google_client_id' => '']]);
+check('the General tab keeps the shipping that was set', [count($all['shipping']), $all['order_prefix'], $all['accounts']], [1, 'AL', ['signup' => true, 'verify' => true, 'google' => false, 'google_client_id' => '']]);
 $shop->saveGeneral(['store_name' => 'Aleon', 'store_email' => 'shop@example.com', 'order_prefix' => 'AL', 'terms_page' => 'terms', 'guest_checkout' => '1']);
 check('and saving it again does too', count($shop->all()['shipping']), 1);
 
@@ -275,7 +275,7 @@ $customers->import('old@example.com', $phpass, 'Old', '', [], 'el');
 $customers->import('fresh@example.com', $phpass, 'Fresh', '', [], 'el');
 $customers->import('native@example.com', password_hash('x', PASSWORD_DEFAULT), 'Native', '', [], 'el');
 $longAgo = time() - ShopCustomers::IMPORTED_HASH_SECONDS - 86400;
-$db->connection()->prepare('UPDATE shop_customers SET created_at = :t WHERE email IN (\'old@example.com\', \'native@example.com\')')->execute(['t' => $longAgo]);
+$db->connection()->prepare('UPDATE shop_customers SET imported_at = :t WHERE email IN (\'old@example.com\', \'native@example.com\')')->execute(['t' => $longAgo]);
 $oldV = $customers->byEmail('old@example.com')['session_version'];
 check('an imported WordPress password unused for six months is cleared, a fresh one and a native one are not', [$customers->clearStaleImportedHashes(), $customers->byEmail('old@example.com')['has_password'], $customers->byEmail('fresh@example.com')['has_password'], $customers->byEmail('native@example.com')['has_password']], [1, false, true, true]);
 check('clearing it raises the session version, and a second run clears nothing', [$customers->byEmail('old@example.com')['session_version'], $customers->clearStaleImportedHashes()], [$oldV + 1, 0]);

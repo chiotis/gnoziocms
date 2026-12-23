@@ -100,5 +100,30 @@ check('an archived one is deleted', st in (302, 303) and 'deleted=1' in (hdrs.ge
 st, hdrs, _ = root.request('/admin/form-submissions', data=[('_csrf', tk()), ('slug', 'logic'), ('submission_action', 'restore'), ('id', 'nope'), ('return_to', '/admin/form-submissions?slug=logic')])
 check('restoring what is not there says nothing was restored', 'Nothing+was+restored' in (hdrs.get('Location') or ''), hdrs.get('Location'))
 
+# ---- Spam
+before = len(subs())
+st, _, html = send([('topic', 'support'), ('order', 'A-1'), ('stars', '4'), ('call', ''), ('phone', ''), ('message', 'Cheap <a href="http://x.test">pills</a>')])
+check('a message with links as code is answered as any other', st == 200 and 'form-success' in html, st)
+check('and kept in Spam, not in the inbox', len(subs()) == before and len(subs('spam')) == 1, (subs(), subs('spam')))
+st, _, html = root.get('/admin/form-submissions?slug=logic&view=spam')
+check('the Spam tab lists it and says why', st == 200 and rowcount(html) == 1 and 'Why it is here: Has links written as code' in html and 'value="bulk_unspam"' in html, st)
+spam_id = os.path.basename(subs('spam')[0])[:-5] if subs('spam') else ''
+st, hdrs, _ = root.request('/admin/form-submissions', data=[('_csrf', tk()), ('slug', 'logic'), ('submission_action', 'bulk_unspam'), ('selected_ids[]', spam_id), ('return_to', '/admin/form-submissions?slug=logic&view=spam')])
+check('Not spam moves it to the inbox', 'unspammed=1' in (hdrs.get('Location') or '') and len(subs()) == before + 1 and subs('spam') == [], hdrs.get('Location'))
+st, hdrs, _ = root.request('/admin/form-submissions', data=[('_csrf', tk()), ('slug', 'logic'), ('submission_action', 'spam'), ('id', spam_id), ('return_to', '/admin/form-submissions?slug=logic')])
+check('and Spam moves it back', 'spammed=1' in (hdrs.get('Location') or '') and len(subs('spam')) == 1, hdrs.get('Location'))
+st, hdrs, body = root.get('/admin/forms-export?slug=logic&lang=el&view=spam')
+check('Spam is exported on its own', st == 200 and 'spam-submissions.csv' in (hdrs.get('Content-Disposition') or ''), st)
+st, _, html = pub.get('/forms/contact')
+check('a form says when it was shown', re.search(r'name="form_shown" value="\d{10}"', html) is not None)
+root.submit('/admin/edit?type=forms&slug=logic&lang=el', has_field('form_fields_json'), {'form_rate_limit_seconds': '20', 'form_fields_json': json.dumps(FIELDS), 'form_spam_filter': '0'})
+text = open('app/content/forms/logic.md', encoding='utf-8').read()
+check('the filter is switched off on the form', 'filter: false' in text and 'rate_limit_seconds: 20' in text, text[-300:])
+one = [('topic', 'support'), ('order', 'A-1'), ('stars', '4'), ('call', ''), ('phone', ''), ('message', 'Hello')]
+before = len(subs())
+send(one)
+st, _, html = send(one)
+check('a second one within the wait is refused even without the first one\'s cookies', st == 200 and 'form-success' not in html and len(subs()) == before, (st, len(subs()) - before))
+
 print('\nALL PASSED' if not fails else '\n%d FAILED' % len(fails))
 sys.exit(1 if fails else 0)

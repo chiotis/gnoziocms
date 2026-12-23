@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.362 — 2026-12-23 — Fake customer accounts and form spam
+- **Shop > Customers:** filters for accounts that never ordered, never signed in or are not confirmed, and bulk delete: the ticked ones, or all that match. An account with an order or a subscription is always left alone.
+- **WooCommerce import:** says how many customers never ordered and can leave them out (`--only-customers-with-orders` in the command). The import screen has the phpMyAdmin query that gives exact counts; without its `orders` column, whoever has a billing address or phone counts as a customer.
+- **Sign-up:** a hidden trap field and a 3-second minimum against robots. *Confirm the email address* is on in new shops; shops already running keep what they had (Shop settings > Accounts). A new sign-up that nobody confirms within 7 days and that has no orders is removed. Accounts from before this version, and imported ones, are never removed by themselves.
+- **Forms:** the wait between two messages goes by the visitor's IP address as well as their session. A spam filter (on by default, a switch on each form) puts suspicious messages in a new **Spam** tab under Submissions, with the reason. They are not emailed, do not count as goals, can be moved to the inbox and are deleted after 30 days.
+- Themes with their own form template: send the hidden field `form_shown` to take part in the check of how fast a form was sent (`docs/forms.md`).
+- Tests: `form-spam`, `shop-fake-accounts` (unit), `form_logic`, `shop_checkout` (HTTP).
+
 ## 0.1.361 — 2026-12-23 — Email log: send an email again
 - **Logs > Email:** an email's page has **Send again**. After a confirmation the email goes to the same people, from the site's sender address of now, and is logged as an email of its own; the two link to each other. Pressed twice within 30 seconds, it goes once.
 - **Private links and attachments:** an email that has them keeps its original encrypted (the key, `storage/key`, is in no backup), opened only to send it again and removed with the log's copy after 30 days.

@@ -35,6 +35,7 @@
     {% if form_redirect is defined and form_redirect %}
       <input type="hidden" name="redirect_url" value="{{ form_redirect }}">
     {% endif %}
+    {% if form_shown|default(0) %}<input type="hidden" name="form_shown" value="{{ form_shown }}">{% endif %}
     {% if form_honeypot is defined and form_honeypot %}
       <div class="form-honeypot" aria-hidden="true">
         <label>Leave this field empty <input type="text" name="{{ form_honeypot }}" tabindex="-1" autocomplete="off"></label>

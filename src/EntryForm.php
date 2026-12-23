@@ -110,6 +110,7 @@ final class EntryForm
             'style' => '',
             'honeypot' => (string)($settings['forms']['antispam']['honeypot'] ?? 'website'),
             'rate_limit_seconds' => (string)($settings['forms']['antispam']['rate_limit_seconds'] ?? 20),
+            'spam_filter' => Format::isTruthy($settings['forms']['antispam']['filter'] ?? true),
         ];
         $formSubmissions = [];
 
@@ -214,6 +215,7 @@ final class EntryForm
                 if (is_array($antispam)) {
                     $formSettings['honeypot'] = (string)($antispam['honeypot'] ?? $formSettings['honeypot']);
                     $formSettings['rate_limit_seconds'] = (string)($antispam['rate_limit_seconds'] ?? $formSettings['rate_limit_seconds']);
+                    $formSettings['spam_filter'] = Format::isTruthy($antispam['filter'] ?? $formSettings['spam_filter']);
                 }
             }
         }
