@@ -225,6 +225,16 @@ final class SystemDatabase
                 }
             }
         });
+        // Sending an email of the log again (EmailResend): its original, encrypted, and the email a row was sent again from.
+        $this->applyMigration($pdo, '202612230001_email_log_resend', function (PDO $db): void {
+            $columns = array_column($db->query('PRAGMA table_info(email_logs)')->fetchAll(PDO::FETCH_ASSOC), 'name');
+            foreach (['sealed' => 'TEXT', 'resend_of' => 'INTEGER'] as $name => $type) {
+                if (!in_array($name, $columns, true)) {
+                    $db->exec("ALTER TABLE email_logs ADD COLUMN {$name} {$type}");
+                }
+            }
+            $db->exec('CREATE INDEX IF NOT EXISTS idx_email_logs_resend ON email_logs (resend_of)');
+        });
     }
 
     /**

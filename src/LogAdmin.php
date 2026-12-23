@@ -16,7 +16,7 @@ final class LogAdmin
     /**
      * @param \Closure(string, string, ?string, ?string, string, array<string, mixed>): void $log records an activity: action, level, subject type, subject id, message, context
      */
-    public function __construct(private ActivityLogRepository $activity, private EmailLogRepository $email, private \Closure $log)
+    public function __construct(private ActivityLogRepository $activity, private EmailLogRepository $email, private \Closure $log, private ?EmailResend $resend = null)
     {
     }
 
@@ -79,11 +79,42 @@ final class LogAdmin
             'info' => is_array($context) ? $context : [],
             'attachments' => is_array($files) ? $files : [],
             'kept' => $email['body_text'] !== null,
+            // Why it cannot be sent again; '' when it can.
+            'resend_error' => $this->resend !== null ? $this->resend->original($email)['error'] : 'this site cannot send it.',
+            'resends' => $this->email->resends((int)$email['id']),
+            'again' => (string)($get['again'] ?? ''),
             'kept_days' => $keptDays,
             'back' => $back,
             'admin_section' => 'email_logs',
             'current_type' => 'pages',
         ];
+    }
+
+    /**
+     * Sends an email of the log again, to the same people. It is a new email, with a row of its own.
+     *
+     * @param \Closure(string, string, string, array<string, string>, array<int, array<string, mixed>>, ?string, int): array{ok: bool, id: int} $send
+     *        to, subject, text, headers, files, HTML, the row it is sent again from
+     * @return string the screen to go to: the new email's page, or the old one's when nothing was sent
+     */
+    public function sendAgain(int $id, string $siteFrom, \Closure $send): string
+    {
+        $email = $this->email->find($id);
+        if ($email === null || $this->resend === null) {
+            return '/admin/email-logs';
+        }
+        $original = $this->resend->original($email);
+        if ($original['error'] !== '') {
+            return '/admin/email-logs?id=' . $id . '&again=no';
+        }
+        $last = $this->email->resends($id)[0] ?? null;
+        if ($last !== null && (int)strtotime((string)$last['created_at']) > time() - EmailResend::PAUSE_SECONDS) {
+            return '/admin/email-logs?id=' . $last['id'] . '&again=just';
+        }
+        $info = json_decode((string)($email['context_json'] ?? ''), true);
+        $sent = $send((string)$email['recipient'], (string)$email['subject'], $original['text'], EmailResend::headers(is_array($info) ? $info : [], $siteFrom), $original['files'], $original['html'], $id);
+        ($this->log)('email_logs.send_again', $sent['ok'] ? 'info' : 'warning', 'email_logs', (string)$id, $sent['ok'] ? 'An email was sent again.' : 'An email could not be sent again.', ['sent_as' => $sent['id']]);
+        return '/admin/email-logs?id=' . ($sent['id'] ?: $id) . '&again=' . ($sent['ok'] ? 'ok' : 'fail');
     }
 
     /** Empties the activity log, then records who cleared it, so the trail starts with that; how many entries went is returned. */

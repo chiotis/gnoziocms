@@ -206,3 +206,37 @@ class Client:
 
 def has_field(name):
     return lambda f: any(x[0] == name for x in f['fields']) or any(x[0] == name for x in f['buttons'])
+
+
+def mail_server():
+    """A small SMTP server on a free local port that takes every email: (its port, the list of the emails it got as text)."""
+    import socketserver, threading
+    got = []
+
+    class Handler(socketserver.StreamRequestHandler):
+        timeout = 10
+
+        def handle(self):
+            say = lambda line: self.wfile.write((line + '\r\n').encode())
+            say('220 test')
+            while True:
+                line = self.rfile.readline().decode(errors='replace').strip()
+                if not line or line == 'QUIT':
+                    if line: say('221 bye')
+                    return
+                if line == 'DATA':
+                    say('354 go on')
+                    lines = []
+                    while True:
+                        part = self.rfile.readline()
+                        if part in (b'.\r\n', b''): break
+                        lines.append(part.decode(errors='replace'))
+                    got.append(''.join(lines))
+                    say('250 2.0.0 Ok: queued as TEST42')
+                else:
+                    say('250 ok')
+
+    server = socketserver.ThreadingTCPServer(('127.0.0.1', 0), Handler)
+    server.daemon_threads = True
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    return server.server_address[1], got

@@ -254,6 +254,14 @@ final class ShopDownloads
         return $again->fetchColumn() !== false;
     }
 
+    /** Whether a download's link still gives its file. */
+    public function works(int $id): bool
+    {
+        $download = $this->download($id);
+        $file = $download !== null ? $this->file((int)$download['file_id']) : null;
+        return $download !== null && $file !== null && is_file($this->path($file)) && $this->view($download)['usable'];
+    }
+
     public function url(int $id): string
     {
         return rtrim($this->siteUrl, '/') . '/_shop/download/' . $id . '-' . $this->sign($id);
