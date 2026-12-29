@@ -55,10 +55,14 @@
           <label class="block">
             <span class="mb-1 block text-sm font-medium text-slate-700">Frequency</span>
             <select name="backup_schedule" data-backup-schedule class="{{ select_class }}">
+              <option value="hourly" {% if settings_form.backup_schedule == 'hourly' %}selected{% endif %}>Every hour</option>
+              <option value="every_6_hours" {% if settings_form.backup_schedule == 'every_6_hours' %}selected{% endif %}>Every 6 hours</option>
+              <option value="every_12_hours" {% if settings_form.backup_schedule == 'every_12_hours' %}selected{% endif %}>Every 12 hours</option>
               <option value="daily" {% if settings_form.backup_schedule == 'daily' %}selected{% endif %}>Daily</option>
               <option value="weekly" {% if settings_form.backup_schedule == 'weekly' %}selected{% endif %}>Weekly</option>
               <option value="monthly" {% if settings_form.backup_schedule == 'monthly' %}selected{% endif %}>Monthly</option>
             </select>
+            <span class="mt-1 block text-xs text-slate-500" data-backup-reach aria-live="polite" hidden></span>
           </label>
           <label class="block">
             <span class="mb-1 block text-sm font-medium text-slate-700">Backups to keep on this server</span>
@@ -176,6 +180,25 @@
       if (backupToggle && backupSchedule) {
         backupToggle.addEventListener('change', sync);
         sync();
+      }
+
+      // How far back the backups kept here reach: at a short interval the usual number covers only hours.
+      const keep = document.querySelector('input[name="backup_keep_local"]');
+      const reach = document.querySelector('[data-backup-reach]');
+      const hoursBetween = { hourly: 1, every_6_hours: 6, every_12_hours: 12 };
+      const showReach = () => {
+        const count = parseInt(keep.value, 10);
+        const hours = (hoursBetween[backupSchedule.value] || 0) * count;
+        reach.hidden = !(hours > 0);
+        if (hours > 0) {
+          const span = hours < 48 ? hours + (hours === 1 ? ' hour' : ' hours') : Math.round(hours / 24) + ' days';
+          reach.textContent = 'Each one is a full copy of the site. Keeping ' + count + ' reaches back about ' + span + '; keep more to go further back.';
+        }
+      };
+      if (backupSchedule && keep && reach) {
+        backupSchedule.addEventListener('change', showReach);
+        keep.addEventListener('input', showReach);
+        showReach();
       }
     })();
   </script>

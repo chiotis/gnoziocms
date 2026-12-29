@@ -272,7 +272,7 @@ final class SiteSettings
         $merged = self::withDefaults($defaults, $parsed);
         $merged['updates'] = UpdateService::normalizeSettings(is_array($merged['updates'] ?? null) ? $merged['updates'] : []);
         $backupSchedule = (string)($merged['backup']['auto']['schedule'] ?? 'daily');
-        if (!in_array($backupSchedule, ['daily', 'weekly', 'monthly'], true)) {
+        if (!isset(BackupManager::SCHEDULES[$backupSchedule])) {
             $backupSchedule = 'daily';
         }
         $backupKeep = (int)($merged['backup']['local']['keep'] ?? 20);
@@ -691,7 +691,7 @@ final class SiteSettings
         unset($data['menu']);
 
         $backupSchedule = strtolower((string)($form['backup_schedule'] ?? 'daily'));
-        if (!in_array($backupSchedule, ['daily', 'weekly', 'monthly'], true)) {
+        if (!isset(BackupManager::SCHEDULES[$backupSchedule])) {
             $backupSchedule = 'daily';
         }
         $backupAutoEnabled = Format::isTruthy($form['backup_auto_enabled'] ?? false);

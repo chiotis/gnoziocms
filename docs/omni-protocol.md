@@ -193,7 +193,7 @@ All sizes are bytes (integers) and all times are ISO 8601 in UTC. A value that t
 | `site.*` | site settings, the request's base URL | `admin_url` is the link Omni shows |
 | `faros.version`, `faros.commit` | `UpdateService::currentVersion()`, `currentGitCommit()` | `commit` is `""` outside git |
 | `storage.*` | `SiteLimits::summary()` and `measurement()` | `limit` is `0` when the site has no limit; `percent_of_limit` is then `null`; `level` is `ok`, `warn` or `danger`; `disk_free` is `null` when the host does not say |
-| `backups.scheduled`, `schedule` | `backup.auto` settings | `schedule` is `daily`, `weekly`, `monthly`, or `null` when scheduled backups are off |
+| `backups.scheduled`, `schedule` | `backup.auto` settings | `schedule` is `hourly`, `every_6_hours`, `every_12_hours` (these three since 0.1.363), `daily`, `weekly`, `monthly`, or `null` when scheduled backups are off |
 | `backups.remote`, `keep_local` | `backup.remote` settings | without remote storage `keep_local` is `true`: every archive stays on the server |
 | `backups.last` | `BackupRunRepository::recent()`, the newest | `status` is `success`, `warning` (made, but the remote upload failed) or `failed`; `null` when no backup was ever run |
 | `backups.last_success_at` | the latest run with `success`, among the last 100 | `null` when none |

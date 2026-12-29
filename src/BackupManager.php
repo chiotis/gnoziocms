@@ -12,7 +12,20 @@ namespace GnozioCMS;
  */
 final class BackupManager
 {
-    /** How early a backup may be taken, in seconds: a job at the same time each day has the last run a little after that time. */
+    /** The schedules, with the seconds between two backups. */
+    public const SCHEDULES = [
+        'hourly' => 3600,
+        'every_6_hours' => 21600,
+        'every_12_hours' => 43200,
+        'daily' => 86400,
+        'weekly' => 604800,
+        'monthly' => 2592000,
+    ];
+
+    /**
+     * How early a backup may be taken at most, in seconds: a job at the same time each day has the last run a little after that
+     * time. The schedules shorter than a day allow a twelfth of their interval (five minutes for the hourly one).
+     */
     public const SLACK = 7200;
 
     /**
@@ -51,7 +64,7 @@ final class BackupManager
             return 'off';
         }
         $schedule = strtolower((string)($auto['schedule'] ?? 'daily'));
-        if (!in_array($schedule, ['daily', 'weekly', 'monthly'], true)) {
+        if (!isset(self::SCHEDULES[$schedule])) {
             return 'off';
         }
         $lastRun = trim((string)($auto['last_run'] ?? ''));
@@ -109,13 +122,8 @@ final class BackupManager
         if ($lastTimestamp <= 0) {
             return true;
         }
-        $interval = match ($schedule) {
-            'daily' => 86400,
-            'weekly' => 604800,
-            'monthly' => 2592000,
-            default => PHP_INT_MAX,
-        };
-        return $interval !== PHP_INT_MAX && (($now ?? time()) - $lastTimestamp) >= $interval - self::SLACK;
+        $interval = self::SCHEDULES[$schedule] ?? null;
+        return $interval !== null && (($now ?? time()) - $lastTimestamp) >= $interval - min(self::SLACK, intdiv($interval, 12));
     }
 
     /**
@@ -521,15 +529,14 @@ final class BackupManager
         }
         $schedule = (string)($auto['schedule'] ?? 'daily');
         $lastRun = (int)strtotime((string)($auto['last_run'] ?? ''));
-        $interval = match ($schedule) {
-            'weekly' => 604800,
-            'monthly' => 2592000,
-            default => 86400,
-        };
-        $overdue = $lastRun > 0 && time() - $lastRun > $interval + 86400;
+        $interval = self::SCHEDULES[$schedule] ?? self::SCHEDULES['daily'];
+        // A day late is late, and for the schedules shorter than a day three missed backups are.
+        $overdue = $lastRun > 0 && time() - $lastRun > $interval + min(86400, 3 * $interval);
+        $name = str_replace('_', ' ', $schedule);
+        $lastFormat = $interval < 86400 ? 'Y-m-d H:i' : 'Y-m-d';
         return [
             'label' => 'Scheduled backups',
-            'value' => $overdue ? 'overdue (' . $schedule . ')' : $schedule . ($lastRun > 0 ? ', last ' . date('Y-m-d', $lastRun) : ''),
+            'value' => $overdue ? 'overdue (' . $name . ')' : $name . ($lastRun > 0 ? ', last ' . date($lastFormat, $lastRun) : ''),
             'status' => $overdue ? 'warning' : 'ok',
         ];
     }
