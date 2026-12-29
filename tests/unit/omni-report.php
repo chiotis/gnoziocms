@@ -63,6 +63,8 @@ check('the last success is the newest run that succeeded', $b['last_success_at']
 check('failures are counted over the last 7 days only', $b['failed_last_7_days'], 1);
 check('enough runs are asked for', $asked, 100);
 check('the cron job, its time in UTC, without the command', $b['cron'], ['state' => 'fresh', 'last_seen' => '2026-10-13T03:00:05Z', 'after_visit' => true]);
+$settings['backup']['auto']['schedule'] = 'every_6_hours';
+check('a schedule shorter than a day is told as it is', $make()->build()['backups']['schedule'], 'every_6_hours');
 $settings['backup'] = ['auto' => ['enabled' => false, 'schedule' => 'weekly'], 'remote' => ['enabled' => false, 'keep_local' => false]];
 $runs = [];
 $b = $make()->build()['backups'];

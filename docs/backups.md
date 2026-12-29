@@ -20,13 +20,15 @@ Archives made before manifests existed show a **No checksums** badge. They can s
 
 ## When a scheduled backup runs
 
-Settings > Backup chooses a schedule (daily, weekly or monthly). A PHP site has no clock of its own, so a scheduled backup is taken when something asks for it:
+Backups > Settings chooses a schedule (every hour, every 6 hours, every 12 hours, daily, weekly or monthly). A PHP site has no clock of its own, so a scheduled backup is taken when something asks for it:
 
 - **After a visit to the public site**, once the page has been sent (so the visitor never waits for it), when a backup is due. This needs PHP-FPM or LiteSpeed (`fastcgi_finish_request`); on other setups a visit does not start it.
 - **When someone opens the admin**, on any server.
-- **From a cron job**, which does not depend on visits at all: `php /path/to/site/src/cron-backup.php`, every 5 minutes (`*/5 * * * * …`): the same script publishes scheduled entries first (`docs/editor.md`), writes missing picture sizes and works the background jobs that are due (AI pictures, `docs/plans/ai-publishing-plan.md`). A site that schedules nothing can run it once a day instead. It prints `off`, `not due`, `busy`, `ok` or `failed`, and does nothing when no backup is due, so running it more often does no harm. Admin > System (the *Cron job* card) and the installer's last screen show the line with the real path; System also says whether this server can start due work after a visit, and when the cron job was last seen (the script records it each time it runs). The health checks warn when scheduled backups are on and nothing starts them: no cron job on a server that cannot start work after a visit, or a cron job not seen for more than 36 hours.
+- **From a cron job**, which does not depend on visits at all: `php /path/to/site/src/cron-backup.php`, every 5 minutes (`*/5 * * * * …`): the same script publishes scheduled entries first (`docs/editor.md`), writes missing picture sizes and works the background jobs that are due (AI pictures, `docs/plans/ai-publishing-plan.md`). A site that schedules nothing and backs up daily or less often can run it once a day instead. It prints `off`, `not due`, `busy`, `ok` or `failed`, and does nothing when no backup is due, so running it more often does no harm. Admin > System (the *Cron job* card) and the installer's last screen show the line with the real path; System also says whether this server can start due work after a visit, and when the cron job was last seen (the script records it each time it runs). The health checks warn when scheduled backups are on and nothing starts them: no cron job on a server that cannot start work after a visit, or a cron job not seen for more than 36 hours.
 
-A site that nobody visits, on a server without FPM and with no cron job, takes no scheduled backups: that is the case for a quiet site, and why the cron job is advised. A backup is due when the last one is older than the interval, less two hours, so a job that runs at the same time every day is not found a few seconds early. Only one run goes at a time (a lock in the backups folder).
+A site that nobody visits, on a server without FPM and with no cron job, takes no scheduled backups: that is the case for a quiet site, and why the cron job is advised. A backup is due when the last one is older than the interval, less a little slack (two hours; 5, 30 and 60 minutes for the hourly, 6-hour and 12-hour schedules), so a job that runs at the same time every day is not found a few seconds early.
+
+The schedules shorter than a day need the cron job every 5 minutes to keep their times; without it a backup waits for the next visit. Each backup is a full copy of the site, so on a site with many uploads they take disk space and server time. The system check says *overdue* when three backups in a row were missed (for the daily, weekly and monthly schedules, when one is a day late). Only one run goes at a time (a lock in the backups folder).
 
 ## Encryption
 
@@ -45,7 +47,7 @@ hides what the files hold, not their names and sizes. The passphrase is kept in 
 
 ## Retention and remote copies
 
-- `Backups > Settings > Backups to keep on this server` limits how many archives stay in `storage/backups/` (all types together). It is a number of backups, not days. Pre-restore safety snapshots never trigger pruning, so the archive being restored cannot be deleted by it.
+- `Backups > Settings > Backups to keep on this server` limits how many archives stay in `storage/backups/` (all types together). It is a number of backups, not days: with hourly backups, 20 reach back 20 hours, so raise it (and the remote number) along with the frequency. The archive taken before an update counts too, and is what undoes the update. Pre-restore safety snapshots never trigger pruning, so the archive being restored cannot be deleted by it.
 - With remote storage enabled, each new archive is uploaded (streamed) to the S3-compatible bucket. Remote pruning only deletes GnozioCMS archive names directly under the configured prefix; other objects in the bucket are never touched.
 - `Backups to keep in remote storage` (`backup.remote.keep`, 20 by default) is a separate number, also a count of backups. Right after each successful upload the newest that many stay in the bucket and the older GnozioCMS archives are deleted, so a lower number takes effect with the next backup, not when it is saved.
 - A failed remote upload marks the run as a **warning**. The local archive is kept and the schedule advances.

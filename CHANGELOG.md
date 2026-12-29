@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.363 — 2026-12-29 — Backups every hour, 6 hours or 12 hours
+- **Backups > Settings > Frequency** has three more choices: **Every hour**, **Every 6 hours** and **Every 12 hours**. They need the cron job every 5 minutes to keep their times; without it a backup waits for the next visit.
+- With one of them chosen, the screen says how far back the number of backups kept reaches (20 hourly ones: 20 hours). Each backup is a full copy of the site, so check the disk space, and raise *Backups to keep* to go further back.
+- The system check shows the time of the last backup for these schedules, and says *overdue* after three missed in a row.
+- Omni reports can carry the new values `hourly`, `every_6_hours` and `every_12_hours` (`docs/omni-protocol.md`).
+- Tests: `backup-manager`, `site-settings`, `omni-report` (unit), `backup_schedule` (HTTP).
+
 ## 0.1.362 — 2026-12-23 — Fake customer accounts and form spam
 - **Shop > Customers:** filters for accounts that never ordered, never signed in or are not confirmed, and bulk delete: the ticked ones, or all that match. An account with an order or a subscription is always left alone.
 - **WooCommerce import:** says how many customers never ordered and can leave them out (`--only-customers-with-orders` in the command). The import screen has the phpMyAdmin query that gives exact counts; without its `orders` column, whoever has a billing address or phone counts as a customer.

@@ -62,7 +62,7 @@ check('weekly, 3 days ago: not due', BackupManager::isDue(time() - 3 * 86400, 'w
 check('weekly, 8 days ago: due', BackupManager::isDue(time() - 8 * 86400, 'weekly'), true);
 check('monthly, 20 days ago: not due', BackupManager::isDue(time() - 20 * 86400, 'monthly'), false);
 check('monthly, 31 days ago: due', BackupManager::isDue(time() - 31 * 86400, 'monthly'), true);
-check('an unknown schedule is never due', BackupManager::isDue(time() - 999999999, 'hourly'), false);
+check('an unknown schedule is never due', BackupManager::isDue(time() - 999999999, 'yearly'), false);
 
 // A job that runs at the same time every day has its last run a few seconds after that time: the next day it must not be found early.
 $noon = 1760270400;
@@ -71,6 +71,10 @@ check('daily, a minute under 22 hours later: not due (the slack is two hours)', 
 check('daily, 23 hours later: due', BackupManager::isDue($noon, 'daily', $noon + 23 * 3600), true);
 check('weekly, a job a week later: due; five days later: not', [BackupManager::isDue($noon + 12, 'weekly', $noon + 7 * 86400), BackupManager::isDue($noon, 'weekly', $noon + 5 * 86400)], [true, false]);
 check('monthly: thirty days later is due, a month of 20 days is not', [BackupManager::isDue($noon + 12, 'monthly', $noon + 30 * 86400), BackupManager::isDue($noon, 'monthly', $noon + 20 * 86400)], [true, false]);
+// The schedules shorter than a day: a cron job every 5 minutes takes them on time, not a whole step early.
+foreach (['hourly' => [3600, 300], 'every_6_hours' => [21600, 1800], 'every_12_hours' => [43200, 3600]] as $name => [$interval, $slack]) {
+    check("$name: due after its interval, a few seconds short of it too, not before the slack", [BackupManager::isDue($noon, $name, $noon + $interval), BackupManager::isDue($noon + 12, $name, $noon + $interval), BackupManager::isDue($noon, $name, $noon + $interval - $slack - 1)], [true, true, false]);
+}
 
 // ---- words for a result
 check('failed', BackupManager::status(['ok' => false]), 'failed');
@@ -201,7 +205,7 @@ check('the same one is not repeated', count($notes->recent(10)), 3);
 $before = count($service->list());
 $offResult = $m->runIfDue();
 check('off: nothing runs', [count($service->list()), $lastRuns, $offResult], [$before, [], 'off']);
-$settings['backup']['auto'] = ['enabled' => true, 'schedule' => 'hourly', 'last_run' => ''];
+$settings['backup']['auto'] = ['enabled' => true, 'schedule' => 'yearly', 'last_run' => ''];
 $unknown = $m->runIfDue();
 check('an unknown schedule does not run', [count($service->list()), $unknown], [$before, 'off']);
 $settings['backup']['auto'] = ['enabled' => true, 'schedule' => 'daily', 'last_run' => ''];
@@ -230,6 +234,12 @@ check('on and recent: ok', [$s['status'], str_starts_with($s['value'], 'daily, l
 $settings['backup']['auto'] = ['enabled' => true, 'schedule' => 'daily', 'last_run' => date('c', time() - 5 * 86400)];
 $s = $m->scheduleStatus();
 check('on but overdue: warning', [$s['status'], $s['value']], ['warning', 'overdue (daily)']);
+$settings['backup']['auto'] = ['enabled' => true, 'schedule' => 'every_6_hours', 'last_run' => date('c', time() - 7 * 3600)];
+$s = $m->scheduleStatus();
+check('every 6 hours, an hour late: ok, with the time of the last one', [$s['status'], preg_match('/^every 6 hours, last \d{4}-\d\d-\d\d \d\d:\d\d$/', $s['value'])], ['ok', 1]);
+$settings['backup']['auto'] = ['enabled' => true, 'schedule' => 'hourly', 'last_run' => date('c', time() - 5 * 3600)];
+$s = $m->scheduleStatus();
+check('hourly, not run for five hours: overdue', [$s['status'], $s['value']], ['warning', 'overdue (hourly)']);
 
 // ---- a file of the site named like the archive's own manifest does not break the check
 file_put_contents($dir . '/' . BackupService::MANIFEST_NAME, '{"stray":"a backup unzipped in the project"}');

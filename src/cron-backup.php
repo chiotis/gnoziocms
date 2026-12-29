@@ -6,7 +6,7 @@
  * someone visiting the site.
  * (It lives in src/ because an update replaces that folder; a new file elsewhere would stop the older sites from updating.)
  *   php src/cron-backup.php
- * Run it every 5 minutes on a site that schedules entries, otherwise once a day (the schedule in Settings > Backup decides
+ * Run it every 5 minutes on a site that schedules entries or takes backups more often than daily, otherwise once a day (the schedule in Backups > Settings decides
  * whether a backup is really due; running it more often does no harm).
  * Prints what it did: off, not due, busy, ok or failed; the exit status is 1 only when a backup was due and failed.
  */

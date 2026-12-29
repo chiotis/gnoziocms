@@ -67,7 +67,7 @@ $base = [
     'languages_default' => 'EL', 'languages_available' => 'en, De, en', 'mail_driver' => 'bogus', 'mail_from' => 'a@x.test', 'mail_from_name' => '',
     'smtp_host' => 'smtp.x.test', 'smtp_port' => '587', 'smtp_user' => 'u', 'smtp_pass' => 'secret1', 'smtp_encryption' => 'tls',
     'ses_key' => '', 'ses_secret' => '', 'ses_region' => '',
-    'backup_schedule' => 'hourly', 'backup_keep_local' => '0', 'backup_remote_provider' => 'nowhere', 'backup_remote_keep' => '-3', 'backup_remote_prefix' => '/site/',
+    'backup_schedule' => 'yearly', 'backup_keep_local' => '0', 'backup_remote_provider' => 'nowhere', 'backup_remote_keep' => '-3', 'backup_remote_prefix' => '/site/',
     'google_allowed_domain' => ' EXAMPLE.com ', 'update_repository' => '', 'update_branch' => '',
 ];
 $s->setMenuLocation('footer', 'extra-menu');
@@ -83,6 +83,10 @@ check('an unknown mail driver falls back to smtp', $d['forms']['notifications'][
 check('the port becomes a number', $d['forms']['notifications']['smtp']['port'], 587);
 check('saving the form leaves the places of menus as they were', $d['menu_locations'] ?? [], $before['menu_locations'] ?? []);
 check('an unknown schedule falls back to daily', $d['backup']['auto']['schedule'], 'daily');
+foreach (array_keys(GnozioCMS\BackupManager::SCHEDULES) as $schedule) {
+    $s->save($s->raw('site_settings', []), ['backup_schedule' => $schedule] + $base);
+    check("the schedule $schedule is saved and shown in the form", [$s->load()['backup']['auto']['schedule'], $s->formValues($s->load())['backup_schedule']], [$schedule, $schedule]);
+}
 check('keep is at least one', [$d['backup']['local']['keep'], $d['backup']['remote']['keep']], [1, 1]);
 check('an unknown provider falls back to custom', $d['backup']['remote']['provider'], 'custom');
 check('the prefix loses its slashes', $d['backup']['remote']['prefix'], 'site');

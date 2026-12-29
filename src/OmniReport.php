@@ -125,7 +125,7 @@ final class OmniReport
         $state = (string)($cron['state'] ?? 'never');
         return [
             'scheduled' => $scheduled,
-            'schedule' => $scheduled ? (in_array($schedule, ['daily', 'weekly', 'monthly'], true) ? $schedule : 'daily') : null,
+            'schedule' => $scheduled ? (isset(BackupManager::SCHEDULES[$schedule]) ? $schedule : 'daily') : null,
             'remote' => $remoteOn,
             // Without remote storage every archive stays on the server.
             'keep_local' => $remoteOn ? Format::isTruthy($remote['keep_local'] ?? false) : true,

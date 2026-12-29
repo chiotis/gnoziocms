@@ -63,7 +63,7 @@ Admin > **Settings** (System menu), tabs General, Email / SMTP, Auth, Backups, U
 - **Words on the site** (Read more, Search, footer headings, form messages): *Admin > Translations*, or the file `custom/lang/<lang>.yaml`, a flat map `key: text` (keys are in `themes/default/lang/<lang>.php`). Only differences from the theme are stored.
 - **Menus**: *Admin > Menus* or `content/menus/*.yaml` (see `content-format.md`).
 - **Redirects**: *Admin > Redirects* (one by one, or *Import*: lines `old-path new-path [301|302]`, up to 500 at a time). The *Not found* tab lists addresses visitors missed; *Ignore all* hides bot noise for good.
-- **Scheduled backups**: run after a public visit (PHP-FPM, LiteSpeed) or from a cron job `php src/cron-backup.php` once a day (Admin > System > Cron job shows the exact line). Setting up the cron job is the person's or the host's job.
+- **Scheduled backups** (every hour, 6 hours or 12 hours, daily, weekly, monthly): run after a public visit (PHP-FPM, LiteSpeed) or from a cron job `php src/cron-backup.php` every 5 minutes (Admin > System > Cron job shows the exact line). Setting up the cron job is the person's or the host's job.
 - **Content types and their fields, taxonomies**: *Admin > Content types / Taxonomies*, or `custom/content-types/<type>.yaml` and `content/taxonomies/*.yaml`.
 - **Custom CSS/JS**: `custom/assets/css/custom.css` and `custom/assets/js/custom.js` load automatically after the theme's. Prefer the Branding settings; use CSS only for what they cannot do.
 - **Users, roles**: *Admin > Users & Roles*. Roles: superadmin, admin, editor, user; the superadmin can adjust what each role may do.
