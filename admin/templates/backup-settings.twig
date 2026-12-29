@@ -62,7 +62,7 @@
               <option value="weekly" {% if settings_form.backup_schedule == 'weekly' %}selected{% endif %}>Weekly</option>
               <option value="monthly" {% if settings_form.backup_schedule == 'monthly' %}selected{% endif %}>Monthly</option>
             </select>
-            <span class="mt-1 block text-xs text-slate-500" data-backup-reach aria-live="polite" hidden></span>
+            <span data-backup-reach aria-live="polite" hidden><span class="mt-1 block text-xs text-slate-500"></span></span>
           </label>
           <label class="block">
             <span class="mb-1 block text-sm font-medium text-slate-700">Backups to keep on this server</span>
@@ -192,7 +192,7 @@
         reach.hidden = !(hours > 0);
         if (hours > 0) {
           const span = hours < 48 ? hours + (hours === 1 ? ' hour' : ' hours') : Math.round(hours / 24) + ' days';
-          reach.textContent = 'Each one is a full copy of the site. Keeping ' + count + ' reaches back about ' + span + '; keep more to go further back.';
+          reach.firstElementChild.textContent = 'Each one is a full copy of the site. Keeping ' + count + ' reaches back about ' + span + '; keep more to go further back.';
         }
       };
       if (backupSchedule && keep && reach) {
